@@ -1,0 +1,52 @@
+// Prisma Schema - Coming in Phase 2
+// This will define the database models for users, vaults, and billing
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// User model - Phase 2
+model User {
+  id          String   @id @default(cuid())
+  email       String   @unique
+  githubId    String   @unique
+  githubToken String   // Encrypted
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  vaults       Vault[]
+  subscription Subscription?
+}
+
+// Vault model - Phase 2
+model Vault {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id])
+  name       String
+  repoUrl    String
+  branch     String    @default("main")
+  lastSyncAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@unique([userId, repoUrl])
+}
+
+// Subscription model - Phase 4
+model Subscription {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  user             User     @relation(fields: [userId], references: [id])
+  stripeId         String   @unique
+  status           String   // active, canceled, past_due
+  plan             String   // free, pro
+  currentPeriodEnd DateTime
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}

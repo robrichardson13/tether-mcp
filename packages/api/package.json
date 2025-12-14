@@ -1,0 +1,13 @@
+{
+  "name": "@tether/api",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "echo 'API server - coming in Phase 2'",
+    "build": "echo 'API server - coming in Phase 2'"
+  },
+  "dependencies": {
+    "hono": "^4.6.0"
+  }
+}
