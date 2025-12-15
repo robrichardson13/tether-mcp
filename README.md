@@ -10,9 +10,9 @@ Your Obsidian vault lives in a GitHub repo. Tether clones it, exposes file opera
 
 ```bash
 bun install
-cp packages/mcp/.env.example packages/mcp/.env.local
-# Add your GITHUB_REPO_URL and GITHUB_PAT to .env.local
-bun run dev:mcp
+cp packages/mcp/.env.example packages/mcp/.env
+# Add your GITHUB_REPO_URL and GITHUB_PAT to .env
+bun dev:mcp
 ```
 
 Test with [MCP Inspector](https://github.com/modelcontextprotocol/inspector): connect to `http://localhost:3000/mcp`
