@@ -2,7 +2,7 @@
  * Tests for edit_file tool
  */
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'bun:test'
+import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { editFileInVault } from '../../mcp/tools/edit_file.js'

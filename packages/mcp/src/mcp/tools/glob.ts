@@ -3,7 +3,7 @@
  */
 
 import { stat } from 'node:fs/promises'
-import { join, relative } from 'node:path'
+import { relative } from 'node:path'
 import fg from 'fast-glob'
 import { validatePath } from './read_file.js'
 import type { GlobInput, GlobOutput, FileMatch } from '../types.js'

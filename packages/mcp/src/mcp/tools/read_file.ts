@@ -3,7 +3,7 @@
  */
 
 import { readFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import type { ReadFileInput, ReadFileOutput } from '../types.js'
 
 /**

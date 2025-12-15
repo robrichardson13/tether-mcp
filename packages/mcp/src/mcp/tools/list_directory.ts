@@ -3,7 +3,7 @@
  */
 
 import { readdir, stat } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { validatePath } from './read_file.js'
 import type { ListDirectoryInput, ListDirectoryOutput, DirectoryEntry } from '../types.js'
 
