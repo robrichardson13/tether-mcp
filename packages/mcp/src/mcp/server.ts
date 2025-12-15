@@ -9,6 +9,7 @@ import {
     readFileFromVault,
     writeFileToVault,
     editFileInVault,
+    deleteFileFromVault,
     listDirectoryInVault,
     globInVault,
     grepInVault,
@@ -157,6 +158,51 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
                         {
                             type: 'text' as const,
                             text: `Made ${result.replacements} replacement(s). Commit SHA: ${result.sha}`,
+                        },
+                    ],
+                }
+            } catch (error) {
+                return {
+                    isError: true,
+                    content: [
+                        {
+                            type: 'text' as const,
+                            text: (error as Error).message,
+                        },
+                    ],
+                }
+            }
+        },
+    )
+
+    // delete_file tool
+    server.registerTool(
+        'delete_file',
+        {
+            description: 'Delete a file from the vault. Changes are committed and pushed to GitHub.',
+            inputSchema: {
+                file_path: z.string().describe('Path relative to vault root'),
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            } as any,
+            annotations: {
+                title: 'Delete File',
+                readOnlyHint: false,
+                destructiveHint: true,
+                idempotentHint: true,
+                openWorldHint: true,
+            },
+        },
+        async (args: { file_path: string }) => {
+            try {
+                const result = await deleteFileFromVault(vaultManager, {
+                    file_path: args.file_path,
+                })
+
+                return {
+                    content: [
+                        {
+                            type: 'text' as const,
+                            text: `File deleted successfully. Commit SHA: ${result.sha}`,
                         },
                     ],
                 }
