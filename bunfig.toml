@@ -1,0 +1,6 @@
+[install]
+# Bun workspace configuration
+auto-install = true
+
+[install.lockfile]
+save = true

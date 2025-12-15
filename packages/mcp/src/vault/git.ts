@@ -1,0 +1,139 @@
+/**
+ * Git command wrappers
+ */
+
+import { $ } from "bun";
+import type { GitResult, CommitResult } from "./types.js";
+
+/**
+ * Execute a git command in the specified directory
+ */
+async function execGit(
+  cwd: string,
+  args: string[]
+): Promise<GitResult> {
+  try {
+    const result = await $`git ${args}`.cwd(cwd).quiet();
+    return {
+      success: true,
+      output: result.text().trim(),
+    };
+  } catch (error) {
+    const err = error as Error & { stderr?: { toString(): string } };
+    return {
+      success: false,
+      output: "",
+      error: err.stderr?.toString() || err.message,
+    };
+  }
+}
+
+/**
+ * Clone a repository
+ */
+export async function clone(
+  repoUrl: string,
+  localPath: string,
+  pat: string
+): Promise<GitResult> {
+  // Insert PAT into URL for authentication
+  const authenticatedUrl = repoUrl.replace(
+    "https://",
+    `https://${pat}@`
+  );
+
+  try {
+    const result = await $`git clone ${authenticatedUrl} ${localPath}`.quiet();
+    return {
+      success: true,
+      output: result.text().trim(),
+    };
+  } catch (error) {
+    const err = error as Error & { stderr?: { toString(): string } };
+    return {
+      success: false,
+      output: "",
+      error: err.stderr?.toString() || err.message,
+    };
+  }
+}
+
+/**
+ * Pull latest changes
+ */
+export async function pull(
+  cwd: string,
+  options: { rebase?: boolean } = {}
+): Promise<GitResult> {
+  const args = ["pull"];
+  if (options.rebase) {
+    args.push("--rebase");
+  }
+  return execGit(cwd, args);
+}
+
+/**
+ * Push changes to remote
+ */
+export async function push(cwd: string): Promise<GitResult> {
+  return execGit(cwd, ["push"]);
+}
+
+/**
+ * Stage a file
+ */
+export async function add(cwd: string, filePath: string): Promise<GitResult> {
+  return execGit(cwd, ["add", filePath]);
+}
+
+/**
+ * Commit staged changes
+ */
+export async function commit(
+  cwd: string,
+  message: string
+): Promise<CommitResult> {
+  // Configure git user if not set (for containers)
+  await execGit(cwd, ["config", "user.email", "tether@localhost"]);
+  await execGit(cwd, ["config", "user.name", "Tether MCP"]);
+
+  const result = await execGit(cwd, ["commit", "-m", message]);
+  if (!result.success) {
+    return {
+      success: false,
+      sha: "",
+      error: result.error,
+    };
+  }
+
+  // Get the commit SHA
+  const shaResult = await execGit(cwd, ["rev-parse", "HEAD"]);
+  return {
+    success: true,
+    sha: shaResult.output,
+    error: result.error,
+  };
+}
+
+/**
+ * Check if directory is a git repository
+ */
+export async function isRepo(cwd: string): Promise<boolean> {
+  const result = await execGit(cwd, ["rev-parse", "--git-dir"]);
+  return result.success;
+}
+
+/**
+ * Get current branch name
+ */
+export async function getCurrentBranch(cwd: string): Promise<string | null> {
+  const result = await execGit(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  return result.success ? result.output : null;
+}
+
+/**
+ * Get status of working directory
+ */
+export async function status(cwd: string): Promise<GitResult> {
+  return execGit(cwd, ["status", "--porcelain"]);
+}
