@@ -138,7 +138,25 @@ describe('grepInVault', () => {
 
             expect(matches.some(m => m.file === 'code/example.ts')).toBe(true)
             const tsMatch = matches.find(m => m.file === 'code/example.ts')
-            expect(tsMatch!.count).toBe(2) // "hello" appears twice
+            expect(tsMatch!.count).toBe(2) // "hello" appears on 2 lines
+        })
+
+        it('should count matching lines not occurrences (like ripgrep -c)', async () => {
+            // example.ts has "hello" twice on different lines, so count is 2
+            // This matches ripgrep behavior: counts lines with matches, not total occurrences
+            await createTestFile(vault.path, 'count-test.txt', 'hello hello hello\nsingle hello\n')
+
+            const result = await grepInVault(vault.path, {
+                pattern: 'hello',
+                output_mode: 'count',
+                glob: 'count-test.txt',
+            })
+
+            const matches = result.matches as GrepCountMatch[]
+            const match = matches.find(m => m.file === 'count-test.txt')
+            expect(match).toBeDefined()
+            // 2 lines match, even though "hello" appears 4 times total
+            expect(match!.count).toBe(2)
         })
     })
 
@@ -216,6 +234,32 @@ describe('grepInVault', () => {
             expect(matches.length).toBeGreaterThan(0)
             expect(matches.every(m => m.file.endsWith('.md'))).toBe(true)
         })
+
+        it('should ignore unknown file type and search all files', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'hello',
+                type: 'unknowntype',
+                output_mode: 'files_with_matches',
+            })
+
+            // Unknown type falls back to searching all files
+            const matches = result.matches as GrepFileMatch[]
+            expect(matches.length).toBeGreaterThan(0)
+        })
+
+        it('should prefer glob over type when both specified', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'hello',
+                glob: '**/*.ts', // Only TypeScript files
+                type: 'md', // Would match markdown if used
+                output_mode: 'files_with_matches',
+            })
+
+            // glob should take precedence
+            const matches = result.matches as GrepFileMatch[]
+            expect(matches.every(m => m.file.endsWith('.ts'))).toBe(true)
+            expect(matches.some(m => m.file.endsWith('.md'))).toBe(false)
+        })
     })
 
     describe('regex patterns', () => {
@@ -264,6 +308,18 @@ describe('grepInVault', () => {
             })
 
             expect(result.matches.length).toBeLessThanOrEqual(10)
+            expect(result.truncated).toBe(true)
+        })
+
+        it('should use default limit when head_limit is 0', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'match',
+                head_limit: 0,
+                output_mode: 'content',
+            })
+
+            // head_limit: 0 should fall back to default (100)
+            expect(result.matches.length).toBeLessThanOrEqual(100)
             expect(result.truncated).toBe(true)
         })
     })

@@ -9,8 +9,8 @@ import fg from 'fast-glob'
 import { validatePath } from './read_file.js'
 import type { GrepInput, GrepOutput, GrepContentMatch, GrepFileMatch, GrepCountMatch } from '../types.js'
 
-const MAX_MATCHES = 100
 const DEFAULT_HEAD_LIMIT = 100
+const MAX_MATCHES = DEFAULT_HEAD_LIMIT // Fallback when head_limit is explicitly 0
 
 // Common file type to extension mappings (similar to ripgrep --type)
 const FILE_TYPE_EXTENSIONS: Record<string, string[]> = {
