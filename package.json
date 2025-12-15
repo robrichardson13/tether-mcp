@@ -1,5 +1,6 @@
 {
     "name": "tether",
+    "type": "module",
     "private": true,
     "workspaces": [
         "packages/*"
@@ -10,11 +11,18 @@
         "typecheck": "bun run --cwd packages/mcp typecheck",
         "test": "bun run --cwd packages/mcp test",
         "format": "prettier --write .",
-        "format:check": "prettier --check ."
+        "format:check": "prettier --check .",
+        "lint": "eslint .",
+        "lint:fix": "eslint . --fix"
     },
     "devDependencies": {
+        "@eslint/js": "^9.39.2",
         "@types/bun": "^1.1.14",
+        "eslint": "^9.39.2",
+        "eslint-config-prettier": "^10.1.8",
+        "globals": "^16.5.0",
         "prettier": "^3.7.4",
-        "typescript": "^5.7.2"
+        "typescript": "^5.7.2",
+        "typescript-eslint": "^8.49.0"
     }
 }

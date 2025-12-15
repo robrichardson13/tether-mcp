@@ -63,7 +63,7 @@ export async function createPopulatedTestVault(): Promise<TestVault> {
 export function createMockVaultManager(vaultPath: string) {
     return {
         path: vaultPath,
-        commitAndPush: async (filePath: string, message: string) => ({
+        commitAndPush: async (_filePath: string, _message: string) => ({
             success: true,
             sha: 'abc123def456',
             error: undefined,
