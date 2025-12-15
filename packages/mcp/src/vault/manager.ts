@@ -39,6 +39,8 @@ export class VaultManager {
     private config: VaultConfig
     private initialized = false
     private writeMutex = new Mutex()
+    private lastPullTime: number = 0
+    private readonly pullStaleThresholdMs: number = 30000 // 30 seconds
 
     constructor(config: VaultConfig) {
         this.config = config
@@ -70,6 +72,8 @@ export class VaultManager {
             if (!result.success) {
                 console.warn(`[vault] Pull failed: ${result.error}`)
                 // Continue anyway - we can work with stale data on startup
+            } else {
+                this.lastPullTime = Date.now()
             }
         } else {
             // If directory exists but is not a valid git repo, clean it first
@@ -83,6 +87,7 @@ export class VaultManager {
             if (!result.success) {
                 throw new Error(`Failed to clone vault: ${result.error}`)
             }
+            this.lastPullTime = Date.now() // Fresh clone = fresh data
         }
 
         this.initialized = true
@@ -103,6 +108,20 @@ export class VaultManager {
     }
 
     /**
+     * Pull if the last pull was longer ago than the threshold.
+     * Used before read operations to ensure fresh data without excessive pulls.
+     */
+    async pullIfStale(): Promise<void> {
+        const now = Date.now()
+        if (now - this.lastPullTime > this.pullStaleThresholdMs) {
+            const result = await this.pull()
+            if (result.success) {
+                this.lastPullTime = now
+            }
+        }
+    }
+
+    /**
      * Commit and push a file change
      * Uses mutex to prevent concurrent write interleaving
      */
@@ -111,16 +130,6 @@ export class VaultManager {
         await this.writeMutex.acquire()
 
         try {
-            // Pull first to catch any external changes
-            const pullResult = await this.pull()
-            if (!pullResult.success) {
-                return {
-                    success: false,
-                    sha: '',
-                    error: `Failed to pull latest changes: ${pullResult.error}`,
-                }
-            }
-
             // Stage the file
             const addResult = await git.add(this.config.localPath, filePath)
             if (!addResult.success) {
@@ -159,7 +168,10 @@ export class VaultManager {
      */
     async onSessionConnect(): Promise<void> {
         console.log('[vault] Session connected, pulling latest changes...')
-        await this.pull()
+        const result = await this.pull()
+        if (result.success) {
+            this.lastPullTime = Date.now()
+        }
     }
 }
 

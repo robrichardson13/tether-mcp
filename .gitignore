@@ -32,3 +32,5 @@ bun.lockb
 
 # Coverage
 coverage/
+
+.mcp.json

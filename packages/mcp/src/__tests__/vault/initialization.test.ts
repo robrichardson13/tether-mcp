@@ -247,34 +247,10 @@ describe('VaultManager - Initialization Failures', () => {
             pushSpy.mockRestore()
         })
 
-        it('should fail immediately if pull fails before write', async () => {
-            // Pull failures now block writes to prevent writing stale data
-            const manager = new VaultManager({
-                repoUrl: 'https://github.com/test/repo',
-                pat: 'test-token',
-                localPath: tempDir,
-            })
-
-            const pullSpy = spyOn(git, 'pull').mockResolvedValue({
-                success: false,
-                output: '',
-                error: 'Could not resolve host: github.com',
-            })
-            const addSpy = spyOn(git, 'add').mockResolvedValue({
-                success: true,
-                output: '',
-            })
-
-            const result = await manager.commitAndPush('test.md', 'Test commit')
-
-            expect(result.success).toBe(false)
-            expect(result.error).toContain('Failed to pull latest changes')
-            // Add should not have been called since pull failed
-            expect(addSpy).not.toHaveBeenCalled()
-
-            pullSpy.mockRestore()
-            addSpy.mockRestore()
-        })
+        // Note: Pull is no longer called before write operations.
+        // The pull functionality is only used during initialize() and onSessionConnect().
+        // This simplifies the write flow and prevents "unstaged changes" errors
+        // when files are written to disk before commitAndPush is called.
 
         it('should handle add failure', async () => {
             const manager = new VaultManager({
@@ -283,10 +259,6 @@ describe('VaultManager - Initialization Failures', () => {
                 localPath: tempDir,
             })
 
-            const pullSpy = spyOn(git, 'pull').mockResolvedValue({
-                success: true,
-                output: 'OK',
-            })
             const addSpy = spyOn(git, 'add').mockResolvedValue({
                 success: false,
                 output: '',
@@ -298,7 +270,6 @@ describe('VaultManager - Initialization Failures', () => {
             expect(result.success).toBe(false)
             expect(result.error).toContain('Failed to stage file')
 
-            pullSpy.mockRestore()
             addSpy.mockRestore()
         })
     })

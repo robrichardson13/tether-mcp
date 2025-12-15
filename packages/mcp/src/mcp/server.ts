@@ -40,6 +40,9 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
         },
         async (args: { file_path: string; offset?: number; limit?: number }) => {
             try {
+                // Sync with remote if stale before reading
+                await vaultManager.pullIfStale()
+
                 const result = await readFileFromVault(vaultManager.path, {
                     file_path: args.file_path,
                     offset: args.offset,
@@ -190,6 +193,9 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
         },
         async (args: { path?: string; recursive?: boolean }) => {
             try {
+                // Sync with remote if stale before reading
+                await vaultManager.pullIfStale()
+
                 const result = await listDirectoryInVault(vaultManager.path, {
                     path: args.path,
                     recursive: args.recursive,
@@ -245,6 +251,9 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
         },
         async (args: { pattern: string; path?: string }) => {
             try {
+                // Sync with remote if stale before reading
+                await vaultManager.pullIfStale()
+
                 const result = await globInVault(vaultManager.path, {
                     pattern: args.pattern,
                     path: args.path,
@@ -311,6 +320,9 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
             context_lines?: number
         }) => {
             try {
+                // Sync with remote if stale before reading
+                await vaultManager.pullIfStale()
+
                 const result = await grepInVault(vaultManager.path, {
                     pattern: args.pattern,
                     path: args.path,
