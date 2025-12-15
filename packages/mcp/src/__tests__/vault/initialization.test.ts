@@ -247,9 +247,8 @@ describe('VaultManager - Initialization Failures', () => {
             pushSpy.mockRestore()
         })
 
-        it('should continue after pull failure and fail on add', async () => {
-            // Note: The pull() method doesn't propagate errors, it only logs warnings.
-            // So if pull fails, commitAndPush continues and fails at the add step.
+        it('should fail immediately if pull fails before write', async () => {
+            // Pull failures now block writes to prevent writing stale data
             const manager = new VaultManager({
                 repoUrl: 'https://github.com/test/repo',
                 pat: 'test-token',
@@ -262,15 +261,16 @@ describe('VaultManager - Initialization Failures', () => {
                 error: 'Could not resolve host: github.com',
             })
             const addSpy = spyOn(git, 'add').mockResolvedValue({
-                success: false,
+                success: true,
                 output: '',
-                error: 'fatal: not a git repository',
             })
 
             const result = await manager.commitAndPush('test.md', 'Test commit')
 
             expect(result.success).toBe(false)
-            expect(result.error).toContain('Failed to stage file')
+            expect(result.error).toContain('Failed to pull latest changes')
+            // Add should not have been called since pull failed
+            expect(addSpy).not.toHaveBeenCalled()
 
             pullSpy.mockRestore()
             addSpy.mockRestore()

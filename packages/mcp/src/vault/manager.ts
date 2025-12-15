@@ -6,9 +6,38 @@ import { existsSync } from 'node:fs'
 import * as git from './git.js'
 import type { VaultConfig, CommitResult } from './types.js'
 
+/**
+ * Simple mutex for serializing write operations
+ */
+class Mutex {
+    private locked = false
+    private queue: (() => void)[] = []
+
+    async acquire(): Promise<void> {
+        if (!this.locked) {
+            this.locked = true
+            return
+        }
+
+        return new Promise(resolve => {
+            this.queue.push(resolve)
+        })
+    }
+
+    release(): void {
+        const next = this.queue.shift()
+        if (next) {
+            next()
+        } else {
+            this.locked = false
+        }
+    }
+}
+
 export class VaultManager {
     private config: VaultConfig
     private initialized = false
+    private writeMutex = new Mutex()
 
     constructor(config: VaultConfig) {
         this.config = config
@@ -33,11 +62,13 @@ export class VaultManager {
         const isGitRepo = vaultExists && (await git.isRepo(this.config.localPath))
 
         if (isGitRepo) {
+            // Set PAT for error sanitization (clone would have done this, but vault already exists)
+            git.setPat(this.config.pat)
             console.log(`[vault] Vault exists at ${this.config.localPath}, pulling latest...`)
             const result = await git.pull(this.config.localPath)
             if (!result.success) {
                 console.warn(`[vault] Pull failed: ${result.error}`)
-                // Continue anyway - we can work with stale data
+                // Continue anyway - we can work with stale data on startup
             }
         } else {
             console.log(`[vault] Cloning vault to ${this.config.localPath}...`)
@@ -53,48 +84,67 @@ export class VaultManager {
 
     /**
      * Pull latest changes from remote
+     * @returns true if pull succeeded, false otherwise
      */
-    async pull(): Promise<void> {
+    async pull(): Promise<{ success: boolean; error?: string }> {
         const result = await git.pull(this.config.localPath, { rebase: true })
         if (!result.success) {
             console.warn(`[vault] Pull failed: ${result.error}`)
+            return { success: false, error: result.error }
         }
+        return { success: true }
     }
 
     /**
      * Commit and push a file change
+     * Uses mutex to prevent concurrent write interleaving
      */
     async commitAndPush(filePath: string, message: string): Promise<CommitResult> {
-        // Pull first to catch any external changes
-        await this.pull()
+        // Acquire mutex to prevent concurrent writes from interleaving
+        await this.writeMutex.acquire()
 
-        // Stage the file
-        const addResult = await git.add(this.config.localPath, filePath)
-        if (!addResult.success) {
-            return {
-                success: false,
-                sha: '',
-                error: `Failed to stage file: ${addResult.error}`,
+        try {
+            // Pull first to catch any external changes
+            const pullResult = await this.pull()
+            if (!pullResult.success) {
+                return {
+                    success: false,
+                    sha: '',
+                    error: `Failed to pull latest changes: ${pullResult.error}`,
+                }
             }
-        }
 
-        // Commit
-        const commitResult = await git.commit(this.config.localPath, message)
-        if (!commitResult.success) {
+            // Stage the file
+            const addResult = await git.add(this.config.localPath, filePath)
+            if (!addResult.success) {
+                return {
+                    success: false,
+                    sha: '',
+                    error: `Failed to stage file: ${addResult.error}`,
+                }
+            }
+
+            // Commit
+            const commitResult = await git.commit(this.config.localPath, message)
+            if (!commitResult.success) {
+                return commitResult
+            }
+
+            // Push
+            const pushResult = await git.push(this.config.localPath)
+            if (!pushResult.success) {
+                return {
+                    success: false,
+                    sha: commitResult.sha,
+                    error: `Committed but failed to push: ${pushResult.error}`,
+                }
+            }
+
             return commitResult
+        } finally {
+            // Always release mutex
+            this.writeMutex.release()
         }
-
-        // Push
-        const pushResult = await git.push(this.config.localPath)
-        if (!pushResult.success) {
-            return {
-                success: false,
-                sha: commitResult.sha,
-                error: `Committed but failed to push: ${pushResult.error}`,
-            }
-        }
-
-        return commitResult
     }
 
     /**
