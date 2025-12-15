@@ -177,10 +177,12 @@ describe('MCP Tool Behavior - grep', () => {
         const result = await grepInVault(vault.path, {
             pattern: 'quick',
             path: 'search',
+            output_mode: 'content',
         })
 
         expect(result.matches.length).toBe(1)
-        expect(result.matches[0].content).toContain('quick brown fox')
+        const matches = result.matches as { content: string }[]
+        expect(matches[0].content).toContain('quick brown fox')
     })
 })
 

@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
 import { grepInVault } from '../../mcp/tools/grep.js'
 import { createTestVault, createTestFile, type TestVault } from '../setup.js'
+import type { GrepContentMatch, GrepFileMatch, GrepCountMatch } from '../../mcp/types.js'
 
 describe('grepInVault', () => {
     let vault: TestVault
@@ -29,147 +30,373 @@ describe('grepInVault', () => {
         await vault.cleanup()
     })
 
-    it('should find matches with simple pattern', async () => {
-        const result = await grepInVault(vault.path, {
-            pattern: 'hello',
-        })
-
-        expect(result.matches.length).toBeGreaterThan(0)
-        expect(result.matches.some(m => m.file === 'notes/note1.md')).toBe(true)
-        expect(result.matches.some(m => m.file === 'code/example.ts')).toBe(true)
-    })
-
-    it('should respect case sensitivity by default', async () => {
-        const result = await grepInVault(vault.path, {
-            pattern: 'hello',
-        })
-
-        // Should match lowercase "hello" but not "HELLO"
-        const hasLowercase = result.matches.some(m => m.file === 'notes/note1.md')
-        expect(hasLowercase).toBe(true)
-    })
-
-    it('should support case insensitive search', async () => {
-        const result = await grepInVault(vault.path, {
-            pattern: 'hello',
-            ignore_case: true,
-        })
-
-        // Should match both "hello" and "HELLO"
-        expect(result.matches.some(m => m.file === 'notes/note1.md')).toBe(true)
-        expect(result.matches.some(m => m.file === 'notes/note2.md')).toBe(true)
-    })
-
-    it('should filter by file pattern', async () => {
-        const result = await grepInVault(vault.path, {
-            pattern: 'hello',
-            include: '**/*.md',
-        })
-
-        // Should only match markdown files
-        expect(result.matches.every(m => m.file.endsWith('.md'))).toBe(true)
-    })
-
-    it('should include line numbers', async () => {
-        const result = await grepInVault(vault.path, {
-            pattern: 'keyword',
-        })
-
-        const match = result.matches.find(m => m.file === 'notes/note1.md')
-        expect(match).toBeDefined()
-        expect(match!.line_number).toBe(3) // Line 3 contains "keyword"
-    })
-
-    it('should include context lines', async () => {
-        const result = await grepInVault(vault.path, {
-            pattern: 'keyword',
-            context_lines: 1,
-        })
-
-        const match = result.matches.find(m => m.file === 'notes/note1.md')
-        expect(match).toBeDefined()
-        // Content should include lines before and after
-        expect(match!.content.split('\n').length).toBeGreaterThan(1)
-    })
-
-    it('should support regex patterns', async () => {
-        const result = await grepInVault(vault.path, {
-            pattern: 'First|Second',
-        })
-
-        expect(result.matches.some(m => m.file === 'notes/note1.md')).toBe(true)
-        expect(result.matches.some(m => m.file === 'notes/note2.md')).toBe(true)
-    })
-
-    it('should reject invalid regex', async () => {
-        await expect(
-            grepInVault(vault.path, {
-                pattern: '[invalid',
-            }),
-        ).rejects.toThrow('Invalid regex pattern')
-    })
-
-    it('should truncate results at max limit', async () => {
-        const result = await grepInVault(vault.path, {
-            pattern: 'match',
-        })
-
-        // MAX_MATCHES is 100
-        expect(result.matches.length).toBeLessThanOrEqual(100)
-        expect(result.truncated).toBe(true)
-    })
-
-    it('should search from base path', async () => {
-        const result = await grepInVault(vault.path, {
-            pattern: 'hello',
-            path: 'code',
-        })
-
-        // Should only find matches in code directory
-        expect(result.matches.every(m => m.file.startsWith('code/'))).toBe(true)
-    })
-
-    it('should exclude hidden files', async () => {
-        const result = await grepInVault(vault.path, {
-            pattern: 'secret',
-        })
-
-        // Should not find the hidden file
-        expect(result.matches.length).toBe(0)
-    })
-
-    it('should return relative file paths', async () => {
-        const result = await grepInVault(vault.path, {
-            pattern: 'hello',
-        })
-
-        // All paths should be relative
-        expect(result.matches.every(m => !m.file.startsWith('/'))).toBe(true)
-    })
-
-    it('should not truncate when under limit', async () => {
-        const result = await grepInVault(vault.path, {
-            pattern: 'First Note',
-        })
-
-        expect(result.truncated).toBe(false)
-    })
-
-    it('should reject path traversal in base path', async () => {
-        await expect(
-            grepInVault(vault.path, {
+    describe('output_mode: files_with_matches (default)', () => {
+        it('should return only file paths by default', async () => {
+            const result = await grepInVault(vault.path, {
                 pattern: 'hello',
-                path: '../',
-            }),
-        ).rejects.toThrow('Path traversal not allowed')
-    })
+            })
 
-    it('should handle no matches gracefully', async () => {
-        const result = await grepInVault(vault.path, {
-            pattern: 'xyznonexistent123',
+            expect(result.output_mode).toBe('files_with_matches')
+            expect(result.matches.length).toBeGreaterThan(0)
+
+            const matches = result.matches as GrepFileMatch[]
+            expect(matches.every(m => 'file' in m && !('line_number' in m))).toBe(true)
         })
 
-        expect(result.matches).toEqual([])
-        expect(result.truncated).toBe(false)
+        it('should find matches with simple pattern', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'hello',
+                output_mode: 'files_with_matches',
+            })
+
+            const matches = result.matches as GrepFileMatch[]
+            expect(matches.some(m => m.file === 'notes/note1.md')).toBe(true)
+            expect(matches.some(m => m.file === 'code/example.ts')).toBe(true)
+        })
+    })
+
+    describe('output_mode: content', () => {
+        it('should return content with line numbers', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'keyword',
+                output_mode: 'content',
+            })
+
+            expect(result.output_mode).toBe('content')
+            const matches = result.matches as GrepContentMatch[]
+            const match = matches.find(m => m.file === 'notes/note1.md')
+            expect(match).toBeDefined()
+            expect(match!.line_number).toBe(3) // Line 3 contains "keyword"
+            expect(match!.content).toContain('keyword')
+        })
+
+        it('should include context lines before and after', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'keyword',
+                output_mode: 'content',
+                context: 1,
+            })
+
+            const matches = result.matches as GrepContentMatch[]
+            const fileMatches = matches.filter(m => m.file === 'notes/note1.md')
+
+            // Should have context before (line 2), match (line 3), and context after (line 4)
+            expect(fileMatches.length).toBe(3)
+
+            const matchLine = fileMatches.find(m => !m.is_context)
+            expect(matchLine).toBeDefined()
+            expect(matchLine!.line_number).toBe(3)
+
+            const contextLines = fileMatches.filter(m => m.is_context)
+            expect(contextLines.length).toBe(2)
+        })
+
+        it('should support context_before only', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'keyword',
+                output_mode: 'content',
+                context_before: 1,
+            })
+
+            const matches = result.matches as GrepContentMatch[]
+            const fileMatches = matches.filter(m => m.file === 'notes/note1.md')
+
+            // Should have context before (line 2) and match (line 3)
+            expect(fileMatches.length).toBe(2)
+            const contextLines = fileMatches.filter(m => m.is_context)
+            expect(contextLines.length).toBe(1)
+            expect(contextLines[0].line_number).toBe(2)
+        })
+
+        it('should support context_after only', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'keyword',
+                output_mode: 'content',
+                context_after: 1,
+            })
+
+            const matches = result.matches as GrepContentMatch[]
+            const fileMatches = matches.filter(m => m.file === 'notes/note1.md')
+
+            // Should have match (line 3) and context after (line 4)
+            expect(fileMatches.length).toBe(2)
+            const contextLines = fileMatches.filter(m => m.is_context)
+            expect(contextLines.length).toBe(1)
+            expect(contextLines[0].line_number).toBe(4)
+        })
+    })
+
+    describe('output_mode: count', () => {
+        it('should return match counts per file', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'hello',
+                output_mode: 'count',
+            })
+
+            expect(result.output_mode).toBe('count')
+            const matches = result.matches as GrepCountMatch[]
+
+            expect(matches.some(m => m.file === 'code/example.ts')).toBe(true)
+            const tsMatch = matches.find(m => m.file === 'code/example.ts')
+            expect(tsMatch!.count).toBe(2) // "hello" appears on 2 lines
+        })
+
+        it('should count matching lines not occurrences (like ripgrep -c)', async () => {
+            // example.ts has "hello" twice on different lines, so count is 2
+            // This matches ripgrep behavior: counts lines with matches, not total occurrences
+            await createTestFile(vault.path, 'count-test.txt', 'hello hello hello\nsingle hello\n')
+
+            const result = await grepInVault(vault.path, {
+                pattern: 'hello',
+                output_mode: 'count',
+                glob: 'count-test.txt',
+            })
+
+            const matches = result.matches as GrepCountMatch[]
+            const match = matches.find(m => m.file === 'count-test.txt')
+            expect(match).toBeDefined()
+            // 2 lines match, even though "hello" appears 4 times total
+            expect(match!.count).toBe(2)
+        })
+    })
+
+    describe('case sensitivity', () => {
+        it('should be case sensitive by default', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'hello',
+                output_mode: 'files_with_matches',
+            })
+
+            const matches = result.matches as GrepFileMatch[]
+            // Should match lowercase "hello" but not "HELLO"
+            expect(matches.some(m => m.file === 'notes/note1.md')).toBe(true)
+        })
+
+        it('should support case insensitive search', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'hello',
+                case_insensitive: true,
+                output_mode: 'files_with_matches',
+            })
+
+            const matches = result.matches as GrepFileMatch[]
+            // Should match both "hello" and "HELLO"
+            expect(matches.some(m => m.file === 'notes/note1.md')).toBe(true)
+            expect(matches.some(m => m.file === 'notes/note2.md')).toBe(true)
+        })
+    })
+
+    describe('glob parameter', () => {
+        it('should filter by glob pattern', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'hello',
+                glob: '**/*.md',
+                output_mode: 'files_with_matches',
+            })
+
+            const matches = result.matches as GrepFileMatch[]
+            expect(matches.every(m => m.file.endsWith('.md'))).toBe(true)
+        })
+
+        it('should require **/ for recursive glob matching', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'hello',
+                glob: '*.md', // Only root-level .md files
+                output_mode: 'files_with_matches',
+            })
+
+            const matches = result.matches as GrepFileMatch[]
+            // Should not find nested files without **/
+            expect(matches.every(m => !m.file.includes('/'))).toBe(true)
+        })
+    })
+
+    describe('type parameter', () => {
+        it('should filter by file type', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'hello',
+                type: 'ts',
+                output_mode: 'files_with_matches',
+            })
+
+            const matches = result.matches as GrepFileMatch[]
+            expect(matches.every(m => m.file.endsWith('.ts'))).toBe(true)
+        })
+
+        it('should support md file type', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'Note',
+                type: 'md',
+                output_mode: 'files_with_matches',
+            })
+
+            const matches = result.matches as GrepFileMatch[]
+            expect(matches.length).toBeGreaterThan(0)
+            expect(matches.every(m => m.file.endsWith('.md'))).toBe(true)
+        })
+
+        it('should ignore unknown file type and search all files', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'hello',
+                type: 'unknowntype',
+                output_mode: 'files_with_matches',
+            })
+
+            // Unknown type falls back to searching all files
+            const matches = result.matches as GrepFileMatch[]
+            expect(matches.length).toBeGreaterThan(0)
+        })
+
+        it('should prefer glob over type when both specified', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'hello',
+                glob: '**/*.ts', // Only TypeScript files
+                type: 'md', // Would match markdown if used
+                output_mode: 'files_with_matches',
+            })
+
+            // glob should take precedence
+            const matches = result.matches as GrepFileMatch[]
+            expect(matches.every(m => m.file.endsWith('.ts'))).toBe(true)
+            expect(matches.some(m => m.file.endsWith('.md'))).toBe(false)
+        })
+    })
+
+    describe('regex patterns', () => {
+        it('should support regex patterns', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'First|Second',
+                output_mode: 'files_with_matches',
+            })
+
+            const matches = result.matches as GrepFileMatch[]
+            expect(matches.some(m => m.file === 'notes/note1.md')).toBe(true)
+            expect(matches.some(m => m.file === 'notes/note2.md')).toBe(true)
+        })
+
+        it('should reject invalid regex', async () => {
+            await expect(
+                grepInVault(vault.path, {
+                    pattern: '[invalid',
+                }),
+            ).rejects.toThrow('Invalid regex pattern')
+        })
+    })
+
+    describe('multiline mode', () => {
+        it('should support multiline pattern matching', async () => {
+            // Create a file with multiline content
+            await createTestFile(vault.path, 'multiline.txt', 'start\nmiddle\nend')
+
+            const result = await grepInVault(vault.path, {
+                pattern: 'start.*middle',
+                multiline: true,
+                output_mode: 'content',
+                glob: 'multiline.txt',
+            })
+
+            expect(result.matches.length).toBeGreaterThan(0)
+        })
+    })
+
+    describe('head_limit', () => {
+        it('should limit results with head_limit', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'match',
+                head_limit: 10,
+                output_mode: 'content',
+            })
+
+            expect(result.matches.length).toBeLessThanOrEqual(10)
+            expect(result.truncated).toBe(true)
+        })
+
+        it('should use default limit when head_limit is 0', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'match',
+                head_limit: 0,
+                output_mode: 'content',
+            })
+
+            // head_limit: 0 should fall back to default (100)
+            expect(result.matches.length).toBeLessThanOrEqual(100)
+            expect(result.truncated).toBe(true)
+        })
+    })
+
+    describe('truncation', () => {
+        it('should truncate results at default limit', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'match',
+                output_mode: 'content',
+            })
+
+            // Default head_limit is 100
+            expect(result.matches.length).toBeLessThanOrEqual(100)
+            expect(result.truncated).toBe(true)
+        })
+
+        it('should not truncate when under limit', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'First Note',
+                output_mode: 'files_with_matches',
+            })
+
+            expect(result.truncated).toBe(false)
+        })
+    })
+
+    describe('path parameter', () => {
+        it('should search from base path', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'hello',
+                path: 'code',
+                output_mode: 'files_with_matches',
+            })
+
+            const matches = result.matches as GrepFileMatch[]
+            expect(matches.every(m => m.file.startsWith('code/'))).toBe(true)
+        })
+
+        it('should reject path traversal', async () => {
+            await expect(
+                grepInVault(vault.path, {
+                    pattern: 'hello',
+                    path: '../',
+                }),
+            ).rejects.toThrow('Path traversal not allowed')
+        })
+    })
+
+    describe('edge cases', () => {
+        it('should exclude hidden files', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'secret',
+                output_mode: 'files_with_matches',
+            })
+
+            const matches = result.matches as GrepFileMatch[]
+            expect(matches.length).toBe(0)
+        })
+
+        it('should return relative file paths', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'hello',
+                output_mode: 'files_with_matches',
+            })
+
+            const matches = result.matches as GrepFileMatch[]
+            expect(matches.every(m => !m.file.startsWith('/'))).toBe(true)
+        })
+
+        it('should handle no matches gracefully', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'xyznonexistent123',
+                output_mode: 'files_with_matches',
+            })
+
+            expect(result.matches).toEqual([])
+            expect(result.truncated).toBe(false)
+        })
     })
 })

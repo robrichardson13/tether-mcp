@@ -85,21 +85,47 @@ export interface DeleteFileOutput {
 }
 
 // Grep types
+export type GrepOutputMode = 'content' | 'files_with_matches' | 'count'
+
 export interface GrepInput {
     pattern: string
     path?: string
-    include?: string
-    ignore_case?: boolean
-    context_lines?: number
+    glob?: string // Glob pattern to filter files (e.g., "*.js", "*.{ts,tsx}")
+    type?: string // File type filter (js, py, rust, go, java, etc.)
+    output_mode?: GrepOutputMode // Default: "files_with_matches"
+    case_insensitive?: boolean // -i flag
+    show_line_numbers?: boolean // -n flag, only with output_mode: "content"
+    context_after?: number // -A flag, lines after match
+    context_before?: number // -B flag, lines before match
+    context?: number // -C flag, lines before AND after match
+    multiline?: boolean // Enable multiline mode
+    head_limit?: number // Limit output to first N lines/entries
 }
 
-export interface GrepMatch {
+// Match for content output mode
+export interface GrepContentMatch {
     file: string
     line_number: number
     content: string
+    is_context?: boolean // true if this is a context line, false/undefined if match
+}
+
+// Result for files_with_matches mode
+export interface GrepFileMatch {
+    file: string
+}
+
+// Result for count mode
+export interface GrepCountMatch {
+    file: string
+    count: number
 }
 
 export interface GrepOutput {
-    matches: GrepMatch[]
+    // For content mode: array of content matches
+    // For files_with_matches mode: array of file matches
+    // For count mode: array of count matches
+    matches: GrepContentMatch[] | GrepFileMatch[] | GrepCountMatch[]
     truncated: boolean
+    output_mode: GrepOutputMode
 }
