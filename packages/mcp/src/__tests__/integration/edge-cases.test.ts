@@ -425,6 +425,7 @@ describe('Edge Cases - grep', () => {
         const result = await grepInVault(vault.path, {
             pattern: 'match',
             path: 'grep-test',
+            output_mode: 'content',
         })
 
         const multiFileMatches = result.matches.filter(m => m.file.includes('multi.md'))
@@ -435,7 +436,7 @@ describe('Edge Cases - grep', () => {
         const result = await grepInVault(vault.path, {
             pattern: 'anything',
             path: 'grep-test',
-            include: 'empty.md',
+            glob: 'empty.md',
         })
 
         expect(result.matches).toEqual([])
@@ -447,7 +448,7 @@ describe('Edge Cases - grep', () => {
         const result = await grepInVault(vault.path, {
             pattern: '\\$10\\.00',
             path: 'grep-test',
-            include: 'special.md',
+            glob: 'special.md',
         })
 
         expect(result.matches.length).toBe(1)
@@ -459,11 +460,13 @@ describe('Edge Cases - grep', () => {
         const result = await grepInVault(vault.path, {
             pattern: 'match',
             path: 'grep-test',
-            include: 'boundary.md',
-            context_lines: 5, // More than available
+            glob: 'boundary.md',
+            context: 5, // More than available
+            output_mode: 'content',
         })
 
-        expect(result.matches.length).toBe(1)
+        // 1 match + 2 context lines (Line 2 and Line 3), no context before since match is at line 1
+        expect(result.matches.length).toBe(3)
     })
 
     it('should handle regex with groups', async () => {
@@ -472,7 +475,8 @@ describe('Edge Cases - grep', () => {
         const result = await grepInVault(vault.path, {
             pattern: '\\d{4}-\\d{2}-\\d{2}',
             path: 'grep-test',
-            include: 'groups.md',
+            glob: 'groups.md',
+            output_mode: 'content',
         })
 
         expect(result.matches.length).toBe(2)

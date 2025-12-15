@@ -336,19 +336,50 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
         'grep',
         {
             description:
-                'Search file contents using regular expressions. Returns matching lines with file paths and line numbers.',
+                'Search file contents using regular expressions. Default output shows only file paths (files_with_matches mode). Use output_mode: "content" to show matching lines.',
             inputSchema: {
                 pattern: z.string().describe('Regular expression pattern to search for'),
-                path: z.string().optional().describe('Directory to search in (default: vault root)'),
-                include: z
+                path: z.string().optional().describe('File or directory to search in (default: vault root)'),
+                output_mode: z
+                    .enum(['content', 'files_with_matches', 'count'])
+                    .optional()
+                    .describe(
+                        'Output mode: "content" shows matching lines, "files_with_matches" shows file paths (default), "count" shows match counts',
+                    ),
+                glob: z
                     .string()
                     .optional()
-                    .describe("Glob pattern to filter files, e.g., '*.md' (default: all files)"),
-                ignore_case: z.boolean().optional().describe('Case insensitive search (default: false)'),
-                context_lines: z
+                    .describe(
+                        'Glob pattern to filter files (e.g., "*.js", "*.{ts,tsx}") - use **/ prefix for recursive',
+                    ),
+                type: z
+                    .string()
+                    .optional()
+                    .describe('File type to search (js, ts, py, rust, go, java, md, etc.) - more efficient than glob'),
+                case_insensitive: z.boolean().optional().describe('Case insensitive search (-i flag, default: false)'),
+                show_line_numbers: z
+                    .boolean()
+                    .optional()
+                    .describe('Show line numbers in output (-n flag, requires output_mode: "content", default: true)'),
+                context_after: z
                     .number()
                     .optional()
-                    .describe('Number of lines to show before and after match (default: 0)'),
+                    .describe('Number of lines to show after each match (-A flag, requires output_mode: "content")'),
+                context_before: z
+                    .number()
+                    .optional()
+                    .describe('Number of lines to show before each match (-B flag, requires output_mode: "content")'),
+                context: z
+                    .number()
+                    .optional()
+                    .describe(
+                        'Number of lines to show before AND after each match (-C flag, requires output_mode: "content")',
+                    ),
+                multiline: z
+                    .boolean()
+                    .optional()
+                    .describe('Enable multiline mode where patterns can span lines (default: false)'),
+                head_limit: z.number().optional().describe('Limit output to first N lines/entries (default: 100)'),
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
             } as any,
             annotations: {
@@ -361,9 +392,16 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
         async (args: {
             pattern: string
             path?: string
-            include?: string
-            ignore_case?: boolean
-            context_lines?: number
+            output_mode?: 'content' | 'files_with_matches' | 'count'
+            glob?: string
+            type?: string
+            case_insensitive?: boolean
+            show_line_numbers?: boolean
+            context_after?: number
+            context_before?: number
+            context?: number
+            multiline?: boolean
+            head_limit?: number
         }) => {
             try {
                 // Sync with remote if stale before reading
@@ -372,14 +410,60 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
                 const result = await grepInVault(vaultManager.path, {
                     pattern: args.pattern,
                     path: args.path,
-                    include: args.include,
-                    ignore_case: args.ignore_case,
-                    context_lines: args.context_lines,
+                    output_mode: args.output_mode,
+                    glob: args.glob,
+                    type: args.type,
+                    case_insensitive: args.case_insensitive,
+                    show_line_numbers: args.show_line_numbers,
+                    context_after: args.context_after,
+                    context_before: args.context_before,
+                    context: args.context,
+                    multiline: args.multiline,
+                    head_limit: args.head_limit,
                 })
 
-                const formatted = result.matches
-                    .map(match => `${match.file}:${match.line_number}: ${match.content}`)
-                    .join('\n\n')
+                let formatted: string
+                const showLineNumbers = args.show_line_numbers !== false // Default true
+
+                if (result.output_mode === 'files_with_matches') {
+                    // Just file paths
+                    const matches = result.matches as { file: string }[]
+                    formatted = matches.map(m => m.file).join('\n')
+                } else if (result.output_mode === 'count') {
+                    // File paths with counts
+                    const matches = result.matches as { file: string; count: number }[]
+                    formatted = matches.map(m => `${m.file}:${m.count}`).join('\n')
+                } else {
+                    // Content mode - ripgrep style formatting
+                    const matches = result.matches as {
+                        file: string
+                        line_number: number
+                        content: string
+                        is_context?: boolean
+                    }[]
+
+                    // Group by file to add separators between files
+                    let lastFile = ''
+                    const lines: string[] = []
+
+                    for (const match of matches) {
+                        // Add separator between different files if there's context
+                        if (lastFile && lastFile !== match.file && lines.length > 0) {
+                            lines.push('--')
+                        }
+                        lastFile = match.file
+
+                        // Format: file:line:content for matches, file-line-content for context
+                        const separator = match.is_context ? '-' : ':'
+                        if (showLineNumbers) {
+                            lines.push(`${match.file}${separator}${match.line_number}${separator}${match.content}`)
+                        } else {
+                            lines.push(`${match.file}${separator}${match.content}`)
+                        }
+                    }
+
+                    formatted = lines.join('\n')
+                }
 
                 const truncatedNote = result.truncated ? '\n\n(results truncated, refine your search)' : ''
 
