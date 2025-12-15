@@ -2,6 +2,25 @@ import type { Context, Next } from 'hono'
 import { validateAccessToken } from './oauth'
 
 /**
+ * Get the correct base URL (handles proxy/ngrok)
+ */
+function getBaseUrl(c: Context): string {
+    const proto = c.req.header('x-forwarded-proto') || 'http'
+    const host = c.req.header('x-forwarded-host') || c.req.header('host') || 'localhost'
+    return `${proto}://${host}`
+}
+
+/**
+ * Build WWW-Authenticate header per RFC 9728 (OAuth Protected Resource Metadata)
+ * This tells clients where to find authorization server info
+ */
+function buildWwwAuthenticateHeader(c: Context): string {
+    const baseUrl = getBaseUrl(c)
+    const resourceMetadataUrl = `${baseUrl}/.well-known/oauth-protected-resource`
+    return `Bearer resource_metadata="${resourceMetadataUrl}"`
+}
+
+/**
  * OAuth middleware that validates Bearer tokens
  *
  * Protects routes by requiring a valid access token in the Authorization header.
@@ -15,10 +34,12 @@ export function oauthMiddleware() {
         }
 
         const authHeader = c.req.header('Authorization')
+        const wwwAuth = buildWwwAuthenticateHeader(c)
 
         // Check for Authorization header
         if (!authHeader) {
-            c.res.headers.set('WWW-Authenticate', 'Bearer')
+            console.log('[oauth] middleware: no Authorization header')
+            c.res.headers.set('WWW-Authenticate', wwwAuth)
             return c.json(
                 {
                     error: 'unauthorized',
@@ -30,7 +51,8 @@ export function oauthMiddleware() {
 
         // Check for Bearer scheme
         if (!authHeader.startsWith('Bearer ')) {
-            c.res.headers.set('WWW-Authenticate', 'Bearer')
+            console.log('[oauth] middleware: not Bearer auth')
+            c.res.headers.set('WWW-Authenticate', wwwAuth)
             return c.json(
                 {
                     error: 'unauthorized',
@@ -42,6 +64,8 @@ export function oauthMiddleware() {
 
         // Validate the token
         if (!validateAccessToken(authHeader)) {
+            console.log('[oauth] middleware: invalid token')
+            c.res.headers.set('WWW-Authenticate', `${wwwAuth}, error="invalid_token"`)
             return c.json(
                 {
                     error: 'invalid_token',
@@ -52,6 +76,7 @@ export function oauthMiddleware() {
         }
 
         // Token is valid, proceed
+        console.log('[oauth] middleware: token valid, proceeding')
         return next()
     }
 }

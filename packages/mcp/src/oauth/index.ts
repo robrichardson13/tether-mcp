@@ -10,7 +10,10 @@ export {
     generateAccessToken,
     validateAccessToken,
     getAccessTokenExpiresIn,
+    registerClient,
+    getRegisteredClient,
     type OAuthConfig,
+    type RegisteredClient,
 } from './oauth'
 
 export { createOAuthRoutes } from './routes'

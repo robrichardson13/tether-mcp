@@ -42,7 +42,10 @@ describe('OAuth Middleware', () => {
             expect(res.status).toBe(401)
             const body = (await res.json()) as { error: string }
             expect(body.error).toBe('unauthorized')
-            expect(res.headers.get('WWW-Authenticate')).toBe('Bearer')
+            // WWW-Authenticate should include Bearer and resource_metadata per RFC 9728
+            const wwwAuth = res.headers.get('WWW-Authenticate')
+            expect(wwwAuth).toContain('Bearer')
+            expect(wwwAuth).toContain('resource_metadata=')
         })
 
         it('should reject request with invalid token', async () => {

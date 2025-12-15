@@ -1,14 +1,25 @@
-import { randomBytes, timingSafeEqual } from 'crypto'
+import { randomBytes, timingSafeEqual, createHash } from 'crypto'
 
 export interface OAuthConfig {
     clientId: string
     clientSecret: string
 }
 
+export interface RegisteredClient {
+    clientId: string
+    clientSecret?: string // Optional for public clients
+    clientName?: string
+    redirectUris: string[]
+    createdAt: number
+    isPublic: boolean // True if no client_secret (public client)
+}
+
 interface AuthCodeData {
     clientId: string
     redirectUri: string
     createdAt: number
+    codeChallenge?: string
+    codeChallengeMethod?: string
 }
 
 interface AccessTokenData {
@@ -19,6 +30,7 @@ interface AccessTokenData {
 // In-memory storage (sufficient for single-instance MVP)
 const authCodes = new Map<string, AuthCodeData>()
 const accessTokens = new Map<string, AccessTokenData>()
+const registeredClients = new Map<string, RegisteredClient>()
 
 // Configuration
 let config: OAuthConfig | null = null
@@ -64,6 +76,35 @@ export function isOAuthEnabled(): boolean {
 export function clearAllTokens(): void {
     authCodes.clear()
     accessTokens.clear()
+    registeredClients.clear()
+}
+
+/**
+ * Register a dynamic client (RFC 7591)
+ */
+export function registerClient(clientName: string | undefined, redirectUris: string[]): RegisteredClient {
+    const clientId = randomBytes(16).toString('hex')
+    const clientSecret = randomBytes(32).toString('hex')
+
+    const client: RegisteredClient = {
+        clientId,
+        clientSecret,
+        clientName,
+        redirectUris,
+        createdAt: Date.now(),
+        isPublic: false,
+    }
+
+    registeredClients.set(clientId, client)
+    console.log('[oauth] registerClient: registered new client:', clientId)
+    return client
+}
+
+/**
+ * Get a registered client by ID
+ */
+export function getRegisteredClient(clientId: string): RegisteredClient | undefined {
+    return registeredClients.get(clientId)
 }
 
 /**
@@ -80,33 +121,62 @@ function timingSafeCompare(a: string, b: string): boolean {
 }
 
 /**
- * Validate client credentials against configuration
+ * Validate client credentials against configuration or registered clients
+ * Supports:
+ * - Static config (OAUTH_CLIENT_ID/SECRET from env)
+ * - Dynamically registered clients (when DCR is enabled)
  */
-export function validateClientCredentials(clientId: string, clientSecret: string): boolean {
-    if (!config) return false
+export function validateClientCredentials(clientId: string, clientSecret: string | undefined): boolean {
     if (!clientId || !clientSecret) return false
 
-    const validId = timingSafeCompare(clientId, config.clientId)
-    const validSecret = timingSafeCompare(clientSecret, config.clientSecret)
+    // Check static config first
+    if (config) {
+        const validId = timingSafeCompare(clientId, config.clientId)
+        if (validId) {
+            return timingSafeCompare(clientSecret, config.clientSecret)
+        }
+    }
 
-    return validId && validSecret
+    // Check dynamically registered clients (for future DCR support)
+    const registered = registeredClients.get(clientId)
+    if (registered && registered.clientSecret) {
+        return timingSafeCompare(clientSecret, registered.clientSecret)
+    }
+
+    return false
 }
 
 /**
  * Validate just the client_id (for authorize endpoint)
+ * Accepts static config or dynamically registered clients
  */
 export function validateClientId(clientId: string): boolean {
-    if (!config) return false
     if (!clientId) return false
 
-    return timingSafeCompare(clientId, config.clientId)
+    // Check static config
+    if (config && timingSafeCompare(clientId, config.clientId)) {
+        return true
+    }
+
+    // Check dynamically registered clients
+    if (registeredClients.has(clientId)) {
+        return true
+    }
+
+    return false
 }
 
 /**
  * Generate an authorization code for the given client
  */
-export function generateAuthCode(clientId: string, redirectUri: string): string | null {
+export function generateAuthCode(
+    clientId: string,
+    redirectUri: string,
+    codeChallenge?: string,
+    codeChallengeMethod?: string,
+): string | null {
     if (!validateClientId(clientId)) {
+        console.log('[oauth] generateAuthCode: invalid client_id')
         return null
     }
 
@@ -116,39 +186,75 @@ export function generateAuthCode(clientId: string, redirectUri: string): string 
         clientId,
         redirectUri,
         createdAt: Date.now(),
+        codeChallenge,
+        codeChallengeMethod,
     })
 
+    console.log('[oauth] generateAuthCode: created code with PKCE:', !!codeChallenge)
     return code
+}
+
+/**
+ * Validate PKCE code_verifier against stored code_challenge
+ */
+function validatePkce(codeVerifier: string, codeChallenge: string, codeChallengeMethod: string): boolean {
+    if (codeChallengeMethod !== 'S256') {
+        console.log('[oauth] validatePkce: unsupported method:', codeChallengeMethod)
+        return false
+    }
+
+    // S256: BASE64URL(SHA256(code_verifier)) == code_challenge
+    const hash = createHash('sha256').update(codeVerifier).digest('base64url')
+    const isValid = hash === codeChallenge
+
+    console.log('[oauth] validatePkce:', isValid ? 'valid' : 'invalid')
+    return isValid
 }
 
 /**
  * Validate and consume an authorization code
  */
-export function validateAuthCode(code: string, clientId: string, redirectUri: string): boolean {
+export function validateAuthCode(code: string, clientId: string, redirectUri: string, codeVerifier?: string): boolean {
     const data = authCodes.get(code)
 
     if (!data) {
+        console.log('[oauth] validateAuthCode: code not found')
         return false
     }
 
     // Check expiration
     if (Date.now() - data.createdAt > AUTH_CODE_EXPIRY_MS) {
         authCodes.delete(code)
+        console.log('[oauth] validateAuthCode: code expired')
         return false
     }
 
     // Validate client_id and redirect_uri match
     if (!timingSafeCompare(data.clientId, clientId)) {
+        console.log('[oauth] validateAuthCode: client_id mismatch')
         return false
     }
 
     if (!timingSafeCompare(data.redirectUri, redirectUri)) {
+        console.log('[oauth] validateAuthCode: redirect_uri mismatch')
         return false
+    }
+
+    // Validate PKCE if code_challenge was stored
+    if (data.codeChallenge) {
+        if (!codeVerifier) {
+            console.log('[oauth] validateAuthCode: PKCE required but no code_verifier provided')
+            return false
+        }
+        if (!validatePkce(codeVerifier, data.codeChallenge, data.codeChallengeMethod || 'S256')) {
+            return false
+        }
     }
 
     // Consume the code (one-time use)
     authCodes.delete(code)
 
+    console.log('[oauth] validateAuthCode: success')
     return true
 }
 
