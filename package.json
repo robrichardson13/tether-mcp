@@ -1,16 +1,20 @@
 {
-  "name": "tether",
-  "private": true,
-  "workspaces": [
-    "packages/*"
-  ],
-  "scripts": {
-    "dev:mcp": "bun run --cwd packages/mcp dev",
-    "build:mcp": "bun run --cwd packages/mcp build",
-    "typecheck": "bun run --cwd packages/mcp typecheck"
-  },
-  "devDependencies": {
-    "@types/bun": "^1.1.14",
-    "typescript": "^5.7.2"
-  }
+    "name": "tether",
+    "private": true,
+    "workspaces": [
+        "packages/*"
+    ],
+    "scripts": {
+        "dev:mcp": "bun run --cwd packages/mcp dev",
+        "build:mcp": "bun run --cwd packages/mcp build",
+        "typecheck": "bun run --cwd packages/mcp typecheck",
+        "test": "bun run --cwd packages/mcp test",
+        "format": "prettier --write .",
+        "format:check": "prettier --check ."
+    },
+    "devDependencies": {
+        "@types/bun": "^1.1.14",
+        "prettier": "^3.7.4",
+        "typescript": "^5.7.2"
+    }
 }
