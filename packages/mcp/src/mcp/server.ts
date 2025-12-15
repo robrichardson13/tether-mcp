@@ -31,6 +31,12 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
                 limit: z.number().optional().describe('Maximum number of lines to return (default: 2000)'),
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
             } as any,
+            annotations: {
+                title: 'Read File',
+                readOnlyHint: true,
+                destructiveHint: false,
+                idempotentHint: true,
+            },
         },
         async (args: { file_path: string; offset?: number; limit?: number }) => {
             try {
@@ -73,6 +79,13 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
                 content: z.string().describe('Complete file content to write'),
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
             } as any,
+            annotations: {
+                title: 'Write File',
+                readOnlyHint: false,
+                destructiveHint: true,
+                idempotentHint: true,
+                openWorldHint: true,
+            },
         },
         async (args: { file_path: string; content: string }) => {
             try {
@@ -119,6 +132,13 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
                     .describe('Replace all occurrences (default: false, requires unique match)'),
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
             } as any,
+            annotations: {
+                title: 'Edit File',
+                readOnlyHint: false,
+                destructiveHint: true,
+                idempotentHint: false,
+                openWorldHint: true,
+            },
         },
         async (args: { file_path: string; old_string: string; new_string: string; replace_all?: boolean }) => {
             try {
@@ -161,6 +181,12 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
                 recursive: z.boolean().optional().describe('Include subdirectories recursively (default: false)'),
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
             } as any,
+            annotations: {
+                title: 'List Directory',
+                readOnlyHint: true,
+                destructiveHint: false,
+                idempotentHint: true,
+            },
         },
         async (args: { path?: string; recursive?: boolean }) => {
             try {
@@ -210,6 +236,12 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
                 path: z.string().optional().describe('Base directory to search from (default: vault root)'),
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
             } as any,
+            annotations: {
+                title: 'Glob',
+                readOnlyHint: true,
+                destructiveHint: false,
+                idempotentHint: true,
+            },
         },
         async (args: { pattern: string; path?: string }) => {
             try {
@@ -264,6 +296,12 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
                     .describe('Number of lines to show before and after match (default: 0)'),
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
             } as any,
+            annotations: {
+                title: 'Grep',
+                readOnlyHint: true,
+                destructiveHint: false,
+                idempotentHint: true,
+            },
         },
         async (args: {
             pattern: string
