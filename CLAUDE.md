@@ -140,7 +140,11 @@ Use `VaultManager` from `packages/mcp/src/vault/index.ts` for all git operations
 
 ## Testing
 
-Unit tests are located in `packages/mcp/src/__tests__/` and cover tools and vault operations:
+Tests are organized in `packages/mcp/src/__tests__/` with subdirectories:
+- `tools/` - Unit tests for each MCP tool
+- `vault/` - Tests for git operations and VaultManager
+- `integration/` - HTTP and MCP protocol integration tests
+- `security/` - Security-focused tests (symlink attacks, path traversal)
 
 ```bash
 # Run all tests
@@ -163,9 +167,12 @@ npx @modelcontextprotocol/inspector
 ```bash
 # Run all CI checks locally
 ./scripts/ci.sh
+
+# Or use the Claude Code slash command
+/ci
 ```
 
-This script runs the following checks in order:
+The CI script runs the following checks in order:
 1. Type check (`bun run typecheck`)
 2. Lint (`bun run lint`)
 3. Format check (`bun run format:check`)

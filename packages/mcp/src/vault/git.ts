@@ -54,7 +54,10 @@ export async function clone(repoUrl: string, localPath: string, pat: string): Pr
     const authenticatedUrl = repoUrl.replace('https://', `https://${pat}@`)
 
     try {
-        const result = await $`git clone ${authenticatedUrl} ${localPath}`.quiet()
+        // Disable git credential prompts - we use PAT embedded in URL
+        const result = await $`git clone ${authenticatedUrl} ${localPath}`
+            .env({ ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' })
+            .quiet()
         return {
             success: true,
             output: result.text().trim(),

@@ -35,7 +35,7 @@ export function validatePath(vaultPath: string, filePath: string): string {
  */
 export async function validatePathWithSymlinks(vaultPath: string, filePath: string): Promise<string> {
     const resolved = validatePath(vaultPath, filePath)
-    const resolvedVault = resolve(vaultPath)
+    const resolvedVault = await realpath(vaultPath)
 
     // Try to resolve the real path (handles symlinks anywhere in path)
     try {
