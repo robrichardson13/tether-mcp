@@ -58,6 +58,17 @@ bun run build:mcp
 # Type checking
 bun run typecheck
 
+# Run tests
+bun run test
+
+# Linting
+bun run lint
+bun run lint:fix
+
+# Formatting
+bun run format
+bun run format:check
+
 # Run from package directory
 cd packages/mcp && bun run dev
 ```
@@ -129,11 +140,28 @@ Use `VaultManager` from `packages/mcp/src/vault/index.ts` for all git operations
 
 ## Testing
 
+Unit tests are located in `packages/mcp/src/__tests__/` and cover tools and vault operations:
+
 ```bash
-# Test with MCP Inspector
+# Run all tests
+bun run test
+
+# Run tests in watch mode
+cd packages/mcp && bun run test:watch
+
+# Manual testing with MCP Inspector
 npx @modelcontextprotocol/inspector
 # Connect to http://localhost:3000/mcp
 ```
+
+## CI/CD
+
+GitHub Actions workflows run on every push/PR:
+- **build.yml** - Build the MCP server
+- **test.yml** - Run unit tests
+- **typecheck.yml** - TypeScript type checking
+- **lint.yml** - ESLint checks
+- **format.yml** - Prettier formatting checks
 
 ## Deployment
 
