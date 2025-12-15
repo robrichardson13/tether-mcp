@@ -1,9 +1,9 @@
 #!/bin/bash
 # Tether MCP - Session Start Setup Script
-# This script runs when a new Claude Code web session starts
+# Installs dependencies for Claude Code web sessions
 
-# Only run in Claude Code web environment (not local)
-if [[ "$HOME" != "/home/user" ]]; then
+# Only run in remote (web) environments
+if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ]; then
   exit 0
 fi
 
@@ -11,10 +11,8 @@ set -e
 
 echo "=== Tether MCP Environment Setup ==="
 
-# Navigate to project root
 cd "$CLAUDE_PROJECT_DIR"
 
-# Install dependencies
 echo "Installing dependencies..."
 bun install
 
