@@ -11,12 +11,47 @@ import { logger } from 'hono/logger'
 import { StreamableHTTPTransport } from '@hono/mcp'
 import { createVaultManagerFromEnv, VaultManager } from './vault/index.js'
 import { createMcpServer } from './mcp/index.js'
+import {
+    createOAuthRoutes,
+    oauthMiddleware,
+    setOAuthConfig,
+    getOAuthConfigFromEnv,
+    isOAuthEnabled,
+} from './oauth/index.js'
 
 const app = new Hono()
 
 // Middleware
 app.use('*', logger())
 app.use('*', cors())
+
+// Initialize OAuth if configured
+const oauthEnabled = isOAuthEnabled()
+if (oauthEnabled) {
+    setOAuthConfig(getOAuthConfigFromEnv())
+    console.log('[oauth] OAuth authentication enabled')
+
+    // OAuth routes (public - handles auth flow)
+    app.route('/oauth', createOAuthRoutes())
+
+    // OAuth server metadata endpoint (RFC 8414)
+    app.get('/.well-known/oauth-authorization-server', c => {
+        const baseUrl = new URL(c.req.url).origin
+        return c.json({
+            issuer: baseUrl,
+            authorization_endpoint: `${baseUrl}/oauth/authorize`,
+            token_endpoint: `${baseUrl}/oauth/token`,
+            response_types_supported: ['code'],
+            grant_types_supported: ['authorization_code', 'client_credentials'],
+            token_endpoint_auth_methods_supported: ['client_secret_post'],
+        })
+    })
+
+    // Protect MCP POST endpoint with OAuth middleware
+    app.use('/mcp', oauthMiddleware())
+} else {
+    console.log('[oauth] OAuth disabled - no OAUTH_CLIENT_ID/OAUTH_CLIENT_SECRET set')
+}
 
 // Health check
 app.get('/health', c => {
@@ -92,17 +127,27 @@ app.all('/mcp', async c => {
 // Start server
 const port = parseInt(process.env.PORT || '3000', 10)
 
+const oauthEndpoints = oauthEnabled
+    ? `║   - GET  /oauth/authorize    OAuth authorization             ║
+║   - POST /oauth/token        Token exchange                   ║
+║   - GET  /.well-known/oauth-authorization-server              ║`
+    : ''
+
+const authStatus = oauthEnabled ? 'OAuth ENABLED' : 'NO AUTH (public)'
+
 console.log(`
 ╔════════════════════════════════════════════════════════════╗
 ║                                                            ║
 ║   Tether MCP Server                                        ║
 ║   Remote Obsidian vault access for Claude Mobile           ║
 ║                                                            ║
+║   Auth: ${authStatus.padEnd(48)}║
+║                                                            ║
 ║   Endpoints:                                               ║
 ║   - POST /mcp     MCP protocol endpoint                    ║
 ║   - GET  /mcp     Server info                              ║
 ║   - GET  /health  Health check                             ║
-║                                                            ║
+${oauthEndpoints}
 ╚════════════════════════════════════════════════════════════╝
 `)
 
