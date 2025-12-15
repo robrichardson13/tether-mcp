@@ -148,6 +148,42 @@ describe('VaultManager', () => {
             isRepoSpy.mockRestore()
             pullSpy.mockRestore()
         })
+
+        it('should clean and reclone if directory exists but is not a git repo', async () => {
+            const { existsSync } = await import('node:fs')
+
+            // tempDir already exists from beforeEach (simulates existing non-git directory)
+            const manager = new VaultManager({
+                repoUrl: 'https://github.com/test/repo',
+                pat: 'test-token',
+                localPath: tempDir,
+            })
+
+            // Directory exists, but isRepo returns false (not a valid git repo)
+            const isRepoSpy = spyOn(git, 'isRepo').mockResolvedValue(false)
+
+            // Mock clone to simulate real git behavior:
+            // - Fails if directory exists (like real git clone)
+            // - Succeeds if directory doesn't exist
+            const cloneSpy = spyOn(git, 'clone').mockImplementation(async (_url, path, _pat) => {
+                if (existsSync(path)) {
+                    return {
+                        success: false,
+                        output: '',
+                        error: 'fatal: destination path already exists and is not an empty directory',
+                    }
+                }
+                return { success: true, output: 'Cloned' }
+            })
+
+            // Should succeed by cleaning directory first, then cloning
+            await manager.initialize()
+
+            expect(cloneSpy).toHaveBeenCalledWith('https://github.com/test/repo', tempDir, 'test-token')
+
+            isRepoSpy.mockRestore()
+            cloneSpy.mockRestore()
+        })
     })
 
     describe('pull', () => {

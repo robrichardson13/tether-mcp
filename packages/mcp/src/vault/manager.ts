@@ -3,6 +3,7 @@
  */
 
 import { existsSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import * as git from './git.js'
 import type { VaultConfig, CommitResult } from './types.js'
 
@@ -71,6 +72,12 @@ export class VaultManager {
                 // Continue anyway - we can work with stale data on startup
             }
         } else {
+            // If directory exists but is not a valid git repo, clean it first
+            if (vaultExists) {
+                console.log(`[vault] Directory exists but is not a git repo, cleaning...`)
+                await rm(this.config.localPath, { recursive: true, force: true })
+            }
+
             console.log(`[vault] Cloning vault to ${this.config.localPath}...`)
             const result = await git.clone(this.config.repoUrl, this.config.localPath, this.config.pat)
             if (!result.success) {
