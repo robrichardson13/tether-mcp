@@ -6,6 +6,23 @@ import { $ } from 'bun'
 import type { GitResult, CommitResult } from './types.js'
 
 /**
+ * Sanitize error messages to remove sensitive data like PAT tokens
+ */
+function sanitizeError(error: string, pat?: string): string {
+    let sanitized = error
+    // Remove PAT from error messages if present
+    if (pat && pat.length > 0) {
+        sanitized = sanitized.replaceAll(pat, '[REDACTED]')
+    }
+    // Also sanitize any URLs with embedded credentials (pattern: https://TOKEN@)
+    sanitized = sanitized.replace(/https:\/\/[^@\s]+@/g, 'https://[REDACTED]@')
+    return sanitized
+}
+
+// Store PAT for error sanitization (set during clone)
+let currentPat: string | undefined
+
+/**
  * Execute a git command in the specified directory
  */
 async function execGit(cwd: string, args: string[]): Promise<GitResult> {
@@ -17,10 +34,11 @@ async function execGit(cwd: string, args: string[]): Promise<GitResult> {
         }
     } catch (error) {
         const err = error as Error & { stderr?: { toString(): string } }
+        const rawError = err.stderr?.toString() || err.message
         return {
             success: false,
             output: '',
-            error: err.stderr?.toString() || err.message,
+            error: sanitizeError(rawError, currentPat),
         }
     }
 }
@@ -29,6 +47,9 @@ async function execGit(cwd: string, args: string[]): Promise<GitResult> {
  * Clone a repository
  */
 export async function clone(repoUrl: string, localPath: string, pat: string): Promise<GitResult> {
+    // Store PAT for error sanitization in subsequent operations
+    currentPat = pat
+
     // Insert PAT into URL for authentication
     const authenticatedUrl = repoUrl.replace('https://', `https://${pat}@`)
 
@@ -40,12 +61,20 @@ export async function clone(repoUrl: string, localPath: string, pat: string): Pr
         }
     } catch (error) {
         const err = error as Error & { stderr?: { toString(): string } }
+        const rawError = err.stderr?.toString() || err.message
         return {
             success: false,
             output: '',
-            error: err.stderr?.toString() || err.message,
+            error: sanitizeError(rawError, pat),
         }
     }
+}
+
+/**
+ * Set the PAT for error sanitization (used when vault already exists)
+ */
+export function setPat(pat: string): void {
+    currentPat = pat
 }
 
 /**

@@ -3,7 +3,7 @@
  * Provides helpers for creating temporary test vaults
  */
 
-import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, mkdir, writeFile, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -68,8 +68,34 @@ export function createMockVaultManager(vaultPath: string) {
             sha: 'abc123def456',
             error: undefined,
         }),
-        pull: async () => {},
+        pull: async () => ({ success: true }),
         initialize: async () => {},
         onSessionConnect: async () => {},
+    }
+}
+
+/**
+ * Create a symlink in the test vault
+ */
+export async function createTestSymlink(vaultPath: string, linkPath: string, targetPath: string): Promise<string> {
+    const absoluteLinkPath = join(vaultPath, linkPath)
+    const dir = join(absoluteLinkPath, '..')
+    await mkdir(dir, { recursive: true })
+    await symlink(targetPath, absoluteLinkPath)
+    return absoluteLinkPath
+}
+
+/**
+ * Create a file outside the vault for symlink escape testing
+ */
+export async function createOutsideFile(content: string): Promise<{ path: string; cleanup: () => Promise<void> }> {
+    const outsideDir = await mkdtemp(join(tmpdir(), 'tether-outside-'))
+    const filePath = join(outsideDir, 'secret.txt')
+    await writeFile(filePath, content, 'utf-8')
+    return {
+        path: filePath,
+        cleanup: async () => {
+            await rm(outsideDir, { recursive: true, force: true })
+        },
     }
 }

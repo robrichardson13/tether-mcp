@@ -2,13 +2,33 @@
  * grep tool - Search file contents using regex
  */
 
-import { readFile } from 'node:fs/promises'
-import { relative } from 'node:path'
+import { readFile, realpath, lstat } from 'node:fs/promises'
+import { relative, resolve } from 'node:path'
 import fg from 'fast-glob'
 import { validatePath } from './read_file.js'
 import type { GrepInput, GrepOutput, GrepMatch } from '../types.js'
 
 const MAX_MATCHES = 100
+
+/**
+ * Check if a file path is safely within the vault (handles symlinks)
+ */
+async function isPathSafe(vaultPath: string, filePath: string): Promise<boolean> {
+    try {
+        const resolvedVault = resolve(vaultPath)
+        const stats = await lstat(filePath)
+
+        if (stats.isSymbolicLink()) {
+            // Resolve symlink and check target is within vault
+            const realPath = await realpath(filePath)
+            return realPath.startsWith(resolvedVault + '/') || realPath === resolvedVault
+        }
+
+        return filePath.startsWith(resolvedVault + '/') || filePath === resolvedVault
+    } catch {
+        return false
+    }
+}
 
 export async function grepInVault(vaultPath: string, input: GrepInput): Promise<GrepOutput> {
     const { pattern, path: basePath = '', include = '**/*', ignore_case = false, context_lines = 0 } = input
@@ -30,6 +50,7 @@ export async function grepInVault(vaultPath: string, input: GrepInput): Promise<
         dot: false,
         ignore: ['**/node_modules/**', '**/.git/**', '**/*.{png,jpg,jpeg,gif,pdf,zip,tar,gz}'],
         absolute: true,
+        followSymbolicLinks: false, // Don't follow symlinks during glob
     })
 
     const matches: GrepMatch[] = []
@@ -39,6 +60,11 @@ export async function grepInVault(vaultPath: string, input: GrepInput): Promise<
         if (matches.length >= MAX_MATCHES) {
             truncated = true
             break
+        }
+
+        // Security check: ensure file is within vault (handle symlinks)
+        if (!(await isPathSafe(vaultPath, filePath))) {
+            continue
         }
 
         try {

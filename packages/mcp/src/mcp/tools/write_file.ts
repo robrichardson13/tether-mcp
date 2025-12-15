@@ -4,15 +4,15 @@
 
 import { writeFile, mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { validatePath } from './read_file.js'
+import { validatePathWithSymlinks } from './read_file.js'
 import type { VaultManager } from '../../vault/index.js'
 import type { WriteFileInput, WriteFileOutput } from '../types.js'
 
 export async function writeFileToVault(vaultManager: VaultManager, input: WriteFileInput): Promise<WriteFileOutput> {
     const { file_path, content } = input
 
-    // Validate path
-    const absolutePath = validatePath(vaultManager.path, file_path)
+    // Validate path (including symlink check)
+    const absolutePath = await validatePathWithSymlinks(vaultManager.path, file_path)
 
     // Ensure directory exists
     const dir = dirname(absolutePath)

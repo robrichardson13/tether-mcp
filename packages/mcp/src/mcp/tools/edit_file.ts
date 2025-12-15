@@ -3,7 +3,7 @@
  */
 
 import { readFile, writeFile } from 'node:fs/promises'
-import { validatePath } from './read_file.js'
+import { validatePathWithSymlinks } from './read_file.js'
 import type { VaultManager } from '../../vault/index.js'
 import type { EditFileInput, EditFileOutput } from '../types.js'
 
@@ -15,8 +15,8 @@ export async function editFileInVault(vaultManager: VaultManager, input: EditFil
         throw new Error('old_string and new_string must be different')
     }
 
-    // Validate path
-    const absolutePath = validatePath(vaultManager.path, file_path)
+    // Validate path (including symlink check)
+    const absolutePath = await validatePathWithSymlinks(vaultManager.path, file_path)
 
     // Read the file
     let content: string

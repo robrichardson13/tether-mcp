@@ -25,15 +25,30 @@ app.get('/health', c => {
     return c.json({ status: 'ok', service: 'tether-mcp' })
 })
 
-// Global vault manager instance
+// Global vault manager instance with initialization locking
 let vaultManager: VaultManager | null = null
+let initializationPromise: Promise<VaultManager> | null = null
 
 async function getVaultManager(): Promise<VaultManager> {
-    if (!vaultManager) {
-        vaultManager = createVaultManagerFromEnv()
-        await vaultManager.initialize()
+    // Return cached instance if already initialized
+    if (vaultManager) {
+        return vaultManager
     }
-    return vaultManager
+
+    // If initialization is in progress, wait for it
+    if (initializationPromise) {
+        return initializationPromise
+    }
+
+    // Start initialization and cache the promise to prevent races
+    initializationPromise = (async () => {
+        const manager = createVaultManagerFromEnv()
+        await manager.initialize()
+        vaultManager = manager
+        return manager
+    })()
+
+    return initializationPromise
 }
 
 /**

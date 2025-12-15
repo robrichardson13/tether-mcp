@@ -2,7 +2,7 @@
  * read_file tool - Read a file's contents with optional line range
  */
 
-import { readFile } from 'node:fs/promises'
+import { readFile, realpath, lstat } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import type { ReadFileInput, ReadFileOutput } from '../types.js'
 
@@ -17,20 +17,72 @@ function formatLineNumber(lineNum: number, maxDigits: number): string {
 
 /**
  * Validate that a path stays within the vault
+ * Checks both the logical path and resolves symlinks to prevent escape
  */
 export function validatePath(vaultPath: string, filePath: string): string {
     const resolved = resolve(vaultPath, filePath)
-    if (!resolved.startsWith(resolve(vaultPath))) {
+    const resolvedVault = resolve(vaultPath)
+    if (!resolved.startsWith(resolvedVault + '/') && resolved !== resolvedVault) {
         throw new Error('Path traversal not allowed')
     }
     return resolved
 }
 
+/**
+ * Validate path and check symlinks don't escape vault
+ * Call this for operations that follow symlinks (read, write, etc.)
+ * Handles both direct symlinks and symlinks in parent directories
+ */
+export async function validatePathWithSymlinks(vaultPath: string, filePath: string): Promise<string> {
+    const resolved = validatePath(vaultPath, filePath)
+    const resolvedVault = resolve(vaultPath)
+
+    // Try to resolve the real path (handles symlinks anywhere in path)
+    try {
+        const realPath = await realpath(resolved)
+        if (!realPath.startsWith(resolvedVault + '/') && realPath !== resolvedVault) {
+            throw new Error('Symlink target outside vault not allowed')
+        }
+        return realPath
+    } catch (error) {
+        const err = error as NodeJS.ErrnoException
+        if (err.code === 'ENOENT') {
+            // File doesn't exist yet (for write operations)
+            // Check parent directories for symlink escapes
+            const parts = filePath.split('/')
+            let currentPath = resolvedVault
+            for (const part of parts.slice(0, -1)) {
+                // Skip empty parts
+                if (!part) continue
+                currentPath = resolve(currentPath, part)
+                try {
+                    const partStats = await lstat(currentPath)
+                    if (partStats.isSymbolicLink()) {
+                        const realPartPath = await realpath(currentPath)
+                        if (!realPartPath.startsWith(resolvedVault + '/') && realPartPath !== resolvedVault) {
+                            throw new Error('Symlink target outside vault not allowed')
+                        }
+                    }
+                } catch (partError) {
+                    const partErr = partError as NodeJS.ErrnoException
+                    if (partErr.code !== 'ENOENT') {
+                        throw partError
+                    }
+                    // Parent directory doesn't exist, that's fine for write operations
+                    break
+                }
+            }
+            return resolved
+        }
+        throw error
+    }
+}
+
 export async function readFileFromVault(vaultPath: string, input: ReadFileInput): Promise<ReadFileOutput> {
     const { file_path, offset = 1, limit = 2000 } = input
 
-    // Validate path
-    const absolutePath = validatePath(vaultPath, file_path)
+    // Validate path (including symlink check)
+    const absolutePath = await validatePathWithSymlinks(vaultPath, file_path)
 
     // Read file
     let content: string

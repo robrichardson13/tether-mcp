@@ -272,6 +272,81 @@ describe('VaultManager', () => {
             commitSpy.mockRestore()
             pushSpy.mockRestore()
         })
+
+        it('should return error if pull fails before write', async () => {
+            const manager = new VaultManager({
+                repoUrl: 'https://github.com/test/repo',
+                pat: 'test-token',
+                localPath: tempDir,
+            })
+
+            const pullSpy = spyOn(git, 'pull').mockResolvedValue({
+                success: false,
+                output: '',
+                error: 'Network error',
+            })
+
+            const result = await manager.commitAndPush('test.md', 'Test commit')
+
+            expect(result.success).toBe(false)
+            expect(result.error).toContain('Failed to pull latest changes')
+
+            pullSpy.mockRestore()
+        })
+
+        it('should serialize concurrent writes with mutex', async () => {
+            const manager = new VaultManager({
+                repoUrl: 'https://github.com/test/repo',
+                pat: 'test-token',
+                localPath: tempDir,
+            })
+
+            // Track the order of operations
+            const operationOrder: string[] = []
+
+            const pullSpy = spyOn(git, 'pull').mockImplementation(async () => {
+                operationOrder.push('pull-start')
+                await new Promise(r => setTimeout(r, 10))
+                operationOrder.push('pull-end')
+                return { success: true, output: 'OK' }
+            })
+            const addSpy = spyOn(git, 'add').mockImplementation(async (_cwd, filePath) => {
+                operationOrder.push(`add-${filePath}`)
+                return { success: true, output: '' }
+            })
+            const commitSpy = spyOn(git, 'commit').mockImplementation(async (_cwd, message) => {
+                operationOrder.push(`commit-${message}`)
+                return { success: true, sha: 'abc123' }
+            })
+            const pushSpy = spyOn(git, 'push').mockImplementation(async () => {
+                operationOrder.push('push')
+                return { success: true, output: 'OK' }
+            })
+
+            // Start two concurrent writes
+            const [result1, result2] = await Promise.all([
+                manager.commitAndPush('file1.md', 'Commit 1'),
+                manager.commitAndPush('file2.md', 'Commit 2'),
+            ])
+
+            expect(result1.success).toBe(true)
+            expect(result2.success).toBe(true)
+
+            // With mutex, operations should be serialized:
+            // First write completes fully before second starts
+            // The order should be: pull-start, pull-end, add-file1, commit-Commit 1, push,
+            //                      pull-start, pull-end, add-file2, commit-Commit 2, push
+            const firstPushIndex = operationOrder.indexOf('push')
+            const secondPullStartIndex = operationOrder.lastIndexOf('pull-start')
+
+            // Second pull should start after first push
+            expect(secondPullStartIndex).toBeGreaterThan(firstPushIndex)
+
+            pullSpy.mockRestore()
+            addSpy.mockRestore()
+            commitSpy.mockRestore()
+            pushSpy.mockRestore()
+        })
     })
 
     describe('onSessionConnect', () => {

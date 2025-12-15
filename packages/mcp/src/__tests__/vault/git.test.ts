@@ -151,6 +151,19 @@ describe('git operations', () => {
 
             expect(result.success).toBe(false)
         })
+
+        it('should sanitize PAT from error messages', async () => {
+            const targetDir = join(tempDir, 'clone-target-2')
+            const sensitiveToken = 'ghp_SuperSecretToken12345'
+
+            const result = await git.clone('https://github.com/test/nonexistent-repo-12345', targetDir, sensitiveToken)
+
+            expect(result.success).toBe(false)
+            // The PAT should be redacted from error messages
+            expect(result.error).not.toContain(sensitiveToken)
+            // Should contain redacted placeholder instead
+            expect(result.error).toContain('[REDACTED]')
+        })
     })
 })
 
