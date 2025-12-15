@@ -156,6 +156,26 @@ npx @modelcontextprotocol/inspector
 
 ## CI/CD
 
+### Local CI (Run Before Committing)
+
+**Always run the local CI script before committing and creating a PR** to ensure all checks pass:
+
+```bash
+# Run all CI checks locally
+./scripts/ci.sh
+```
+
+This script runs the following checks in order:
+1. Type check (`bun run typecheck`)
+2. Lint (`bun run lint`)
+3. Format check (`bun run format:check`)
+4. Tests (`bun run test`)
+5. Build (`bun run build:mcp`)
+
+If formatting fails, run `bun run format` to auto-fix issues.
+
+### GitHub Actions
+
 GitHub Actions workflows run on every push/PR:
 - **build.yml** - Build the MCP server
 - **test.yml** - Run unit tests
