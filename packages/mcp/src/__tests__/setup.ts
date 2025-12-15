@@ -3,77 +3,73 @@
  * Provides helpers for creating temporary test vaults
  */
 
-import { mkdtemp, rm, mkdir, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 export interface TestVault {
-  path: string;
-  cleanup: () => Promise<void>;
+    path: string
+    cleanup: () => Promise<void>
 }
 
 /**
  * Create a temporary test vault directory
  */
 export async function createTestVault(): Promise<TestVault> {
-  const path = await mkdtemp(join(tmpdir(), "tether-test-"));
+    const path = await mkdtemp(join(tmpdir(), 'tether-test-'))
 
-  return {
-    path,
-    cleanup: async () => {
-      await rm(path, { recursive: true, force: true });
-    },
-  };
+    return {
+        path,
+        cleanup: async () => {
+            await rm(path, { recursive: true, force: true })
+        },
+    }
 }
 
 /**
  * Create a file in the test vault
  */
-export async function createTestFile(
-  vaultPath: string,
-  filePath: string,
-  content: string
-): Promise<string> {
-  const absolutePath = join(vaultPath, filePath);
-  const dir = join(absolutePath, "..");
-  await mkdir(dir, { recursive: true });
-  await writeFile(absolutePath, content, "utf-8");
-  return absolutePath;
+export async function createTestFile(vaultPath: string, filePath: string, content: string): Promise<string> {
+    const absolutePath = join(vaultPath, filePath)
+    const dir = join(absolutePath, '..')
+    await mkdir(dir, { recursive: true })
+    await writeFile(absolutePath, content, 'utf-8')
+    return absolutePath
 }
 
 /**
  * Create a standard test vault with sample files
  */
 export async function createPopulatedTestVault(): Promise<TestVault> {
-  const vault = await createTestVault();
+    const vault = await createTestVault()
 
-  // Create a variety of test files
-  await createTestFile(vault.path, "README.md", "# Test Vault\n\nThis is a test vault.\n");
-  await createTestFile(vault.path, "notes/daily/2024-01-01.md", "# Daily Note\n\nSome content here.\n");
-  await createTestFile(vault.path, "notes/daily/2024-01-02.md", "# Another Note\n\nMore content.\n");
-  await createTestFile(vault.path, "notes/projects/project-a.md", "# Project A\n\nProject description.\n");
-  await createTestFile(vault.path, "templates/daily.md", "# {{date}}\n\nTemplate content.\n");
-  await createTestFile(vault.path, "attachments/image.txt", "placeholder for image\n");
+    // Create a variety of test files
+    await createTestFile(vault.path, 'README.md', '# Test Vault\n\nThis is a test vault.\n')
+    await createTestFile(vault.path, 'notes/daily/2024-01-01.md', '# Daily Note\n\nSome content here.\n')
+    await createTestFile(vault.path, 'notes/daily/2024-01-02.md', '# Another Note\n\nMore content.\n')
+    await createTestFile(vault.path, 'notes/projects/project-a.md', '# Project A\n\nProject description.\n')
+    await createTestFile(vault.path, 'templates/daily.md', '# {{date}}\n\nTemplate content.\n')
+    await createTestFile(vault.path, 'attachments/image.txt', 'placeholder for image\n')
 
-  // Create a hidden file (should be skipped in listings)
-  await createTestFile(vault.path, ".obsidian/config.json", '{"key": "value"}');
+    // Create a hidden file (should be skipped in listings)
+    await createTestFile(vault.path, '.obsidian/config.json', '{"key": "value"}')
 
-  return vault;
+    return vault
 }
 
 /**
  * Mock VaultManager for tests that don't need actual git operations
  */
 export function createMockVaultManager(vaultPath: string) {
-  return {
-    path: vaultPath,
-    commitAndPush: async (filePath: string, message: string) => ({
-      success: true,
-      sha: "abc123def456",
-      error: undefined,
-    }),
-    pull: async () => {},
-    initialize: async () => {},
-    onSessionConnect: async () => {},
-  };
+    return {
+        path: vaultPath,
+        commitAndPush: async (filePath: string, message: string) => ({
+            success: true,
+            sha: 'abc123def456',
+            error: undefined,
+        }),
+        pull: async () => {},
+        initialize: async () => {},
+        onSessionConnect: async () => {},
+    }
 }
