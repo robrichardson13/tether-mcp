@@ -34,16 +34,49 @@ if (oauthEnabled) {
     // OAuth routes (public - handles auth flow)
     app.route('/oauth', createOAuthRoutes())
 
+    // Helper to get the correct base URL (handles proxy/ngrok)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    function getBaseUrl(c: any): string {
+        // Check for forwarded protocol (ngrok, proxies)
+        const proto = c.req.header('x-forwarded-proto') || 'http'
+        const host = c.req.header('x-forwarded-host') || c.req.header('host') || 'localhost'
+        return `${proto}://${host}`
+    }
+
     // OAuth server metadata endpoint (RFC 8414)
     app.get('/.well-known/oauth-authorization-server', c => {
-        const baseUrl = new URL(c.req.url).origin
+        const baseUrl = getBaseUrl(c)
+        console.log('[oauth] Authorization server metadata requested, baseUrl:', baseUrl)
         return c.json({
             issuer: baseUrl,
             authorization_endpoint: `${baseUrl}/oauth/authorize`,
             token_endpoint: `${baseUrl}/oauth/token`,
+            // registration_endpoint: `${baseUrl}/oauth/register`, // TODO: Enable when DCR is needed
             response_types_supported: ['code'],
             grant_types_supported: ['authorization_code', 'client_credentials'],
+            code_challenge_methods_supported: ['S256'],
             token_endpoint_auth_methods_supported: ['client_secret_post'],
+        })
+    })
+
+    // Protected resource metadata endpoint (RFC 9728)
+    // This tells clients which authorization server protects the MCP resource
+    // Support both path-specific and root URLs per spec
+    app.get('/.well-known/oauth-protected-resource/mcp', c => {
+        const baseUrl = getBaseUrl(c)
+        console.log('[oauth] Protected resource metadata (path-specific) requested, baseUrl:', baseUrl)
+        return c.json({
+            resource: `${baseUrl}/mcp`,
+            authorization_servers: [baseUrl],
+        })
+    })
+
+    app.get('/.well-known/oauth-protected-resource', c => {
+        const baseUrl = getBaseUrl(c)
+        console.log('[oauth] Protected resource metadata requested, baseUrl:', baseUrl)
+        return c.json({
+            resource: `${baseUrl}/mcp`,
+            authorization_servers: [baseUrl],
         })
     })
 
@@ -130,7 +163,8 @@ const port = parseInt(process.env.PORT || '3000', 10)
 const oauthEndpoints = oauthEnabled
     ? `║   - GET  /oauth/authorize    OAuth authorization             ║
 ║   - POST /oauth/token        Token exchange                   ║
-║   - GET  /.well-known/oauth-authorization-server              ║`
+║   - GET  /.well-known/oauth-authorization-server              ║
+║   - GET  /.well-known/oauth-protected-resource                ║`
     : ''
 
 const authStatus = oauthEnabled ? 'OAuth ENABLED' : 'NO AUTH (public)'
