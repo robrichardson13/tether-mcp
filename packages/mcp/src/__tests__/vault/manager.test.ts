@@ -95,6 +95,10 @@ describe('VaultManager', () => {
 
             // Mock git operations
             const isRepoSpy = spyOn(git, 'isRepo').mockResolvedValue(true)
+            const statusSpy = spyOn(git, 'status').mockResolvedValue({
+                success: true,
+                output: '', // Clean working tree
+            })
             const pullSpy = spyOn(git, 'pull').mockResolvedValue({
                 success: true,
                 output: 'Already up to date',
@@ -103,9 +107,45 @@ describe('VaultManager', () => {
             await manager.initialize()
 
             expect(isRepoSpy).toHaveBeenCalledWith(tempDir)
+            expect(statusSpy).toHaveBeenCalledWith(tempDir)
             expect(pullSpy).toHaveBeenCalledWith(tempDir)
 
             isRepoSpy.mockRestore()
+            statusSpy.mockRestore()
+            pullSpy.mockRestore()
+        })
+
+        it('should reset dirty working tree before pull', async () => {
+            const manager = new VaultManager({
+                repoUrl: 'https://github.com/test/repo',
+                pat: 'test-token',
+                localPath: tempDir,
+            })
+
+            // Mock git operations - dirty working tree
+            const isRepoSpy = spyOn(git, 'isRepo').mockResolvedValue(true)
+            const statusSpy = spyOn(git, 'status').mockResolvedValue({
+                success: true,
+                output: ' M dirty-file.md', // Dirty working tree
+            })
+            const resetSpy = spyOn(git, 'resetHard').mockResolvedValue({
+                success: true,
+                output: 'HEAD is now at abc123',
+            })
+            const pullSpy = spyOn(git, 'pull').mockResolvedValue({
+                success: true,
+                output: 'Already up to date',
+            })
+
+            await manager.initialize()
+
+            expect(statusSpy).toHaveBeenCalledWith(tempDir)
+            expect(resetSpy).toHaveBeenCalledWith(tempDir)
+            expect(pullSpy).toHaveBeenCalledWith(tempDir)
+
+            isRepoSpy.mockRestore()
+            statusSpy.mockRestore()
+            resetSpy.mockRestore()
             pullSpy.mockRestore()
         })
 

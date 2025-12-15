@@ -67,6 +67,18 @@ export class VaultManager {
         if (isGitRepo) {
             // Set PAT for error sanitization (clone would have done this, but vault already exists)
             git.setPat(this.config.pat)
+
+            // Check for dirty working tree (could be left from previous crash or bug)
+            const statusResult = await git.status(this.config.localPath)
+            if (statusResult.success && statusResult.output.trim()) {
+                console.warn('[vault] Dirty working tree detected, resetting to HEAD...')
+                const resetResult = await git.resetHard(this.config.localPath)
+                if (!resetResult.success) {
+                    console.error(`[vault] Reset failed: ${resetResult.error}`)
+                    // Continue anyway - pull might still work
+                }
+            }
+
             console.log(`[vault] Vault exists at ${this.config.localPath}, pulling latest...`)
             const result = await git.pull(this.config.localPath)
             if (!result.success) {

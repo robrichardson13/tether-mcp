@@ -153,3 +153,10 @@ export async function getCurrentBranch(cwd: string): Promise<string | null> {
 export async function status(cwd: string): Promise<GitResult> {
     return execGit(cwd, ['status', '--porcelain'])
 }
+
+/**
+ * Reset working directory to HEAD (discard all uncommitted changes)
+ */
+export async function resetHard(cwd: string): Promise<GitResult> {
+    return execGit(cwd, ['reset', '--hard', 'HEAD'])
+}
