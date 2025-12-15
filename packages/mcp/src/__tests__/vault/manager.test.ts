@@ -3,11 +3,37 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { $ } from 'bun'
 import { VaultManager, createVaultManagerFromEnv } from '../../vault/manager.js'
 import * as git from '../../vault/git.js'
+
+/**
+ * Helper to set up a git repo with signing disabled and a local bare remote
+ */
+async function setupTestRepoWithRemote(repoDir: string, remoteDir: string): Promise<void> {
+    // Create bare remote repo
+    await $`git init --bare ${remoteDir}`.quiet()
+
+    // Create local repo
+    await $`git init ${repoDir}`.quiet()
+    await $`git -C ${repoDir} config user.email "test@test.com"`.quiet()
+    await $`git -C ${repoDir} config user.name "Test User"`.quiet()
+    await $`git -C ${repoDir} config commit.gpgsign false`.quiet()
+    await $`git -C ${repoDir} config tag.gpgsign false`.quiet()
+    await $`git -C ${repoDir} config gpg.program /bin/true`.quiet()
+
+    // Add remote
+    await $`git -C ${repoDir} remote add origin ${remoteDir}`.quiet()
+
+    // Create initial commit and push
+    await writeFile(join(repoDir, 'README.md'), '# Test Repo\n')
+    await $`git -C ${repoDir} add .`.quiet()
+    await $`git -C ${repoDir} commit --no-gpg-sign -m "Initial commit"`.quiet()
+    await $`git -C ${repoDir} push -u origin HEAD`.quiet()
+}
 
 describe('VaultManager', () => {
     let tempDir: string
@@ -69,6 +95,10 @@ describe('VaultManager', () => {
 
             // Mock git operations
             const isRepoSpy = spyOn(git, 'isRepo').mockResolvedValue(true)
+            const statusSpy = spyOn(git, 'status').mockResolvedValue({
+                success: true,
+                output: '', // Clean working tree
+            })
             const pullSpy = spyOn(git, 'pull').mockResolvedValue({
                 success: true,
                 output: 'Already up to date',
@@ -77,9 +107,45 @@ describe('VaultManager', () => {
             await manager.initialize()
 
             expect(isRepoSpy).toHaveBeenCalledWith(tempDir)
+            expect(statusSpy).toHaveBeenCalledWith(tempDir)
             expect(pullSpy).toHaveBeenCalledWith(tempDir)
 
             isRepoSpy.mockRestore()
+            statusSpy.mockRestore()
+            pullSpy.mockRestore()
+        })
+
+        it('should reset dirty working tree before pull', async () => {
+            const manager = new VaultManager({
+                repoUrl: 'https://github.com/test/repo',
+                pat: 'test-token',
+                localPath: tempDir,
+            })
+
+            // Mock git operations - dirty working tree
+            const isRepoSpy = spyOn(git, 'isRepo').mockResolvedValue(true)
+            const statusSpy = spyOn(git, 'status').mockResolvedValue({
+                success: true,
+                output: ' M dirty-file.md', // Dirty working tree
+            })
+            const resetSpy = spyOn(git, 'resetHard').mockResolvedValue({
+                success: true,
+                output: 'HEAD is now at abc123',
+            })
+            const pullSpy = spyOn(git, 'pull').mockResolvedValue({
+                success: true,
+                output: 'Already up to date',
+            })
+
+            await manager.initialize()
+
+            expect(statusSpy).toHaveBeenCalledWith(tempDir)
+            expect(resetSpy).toHaveBeenCalledWith(tempDir)
+            expect(pullSpy).toHaveBeenCalledWith(tempDir)
+
+            isRepoSpy.mockRestore()
+            statusSpy.mockRestore()
+            resetSpy.mockRestore()
             pullSpy.mockRestore()
         })
 
@@ -208,17 +274,13 @@ describe('VaultManager', () => {
     })
 
     describe('commitAndPush', () => {
-        it('should pull, add, commit, and push', async () => {
+        it('should add, commit, and push', async () => {
             const manager = new VaultManager({
                 repoUrl: 'https://github.com/test/repo',
                 pat: 'test-token',
                 localPath: tempDir,
             })
 
-            const pullSpy = spyOn(git, 'pull').mockResolvedValue({
-                success: true,
-                output: 'OK',
-            })
             const addSpy = spyOn(git, 'add').mockResolvedValue({
                 success: true,
                 output: '',
@@ -240,7 +302,6 @@ describe('VaultManager', () => {
             expect(commitSpy).toHaveBeenCalledWith(tempDir, 'Test commit')
             expect(pushSpy).toHaveBeenCalled()
 
-            pullSpy.mockRestore()
             addSpy.mockRestore()
             commitSpy.mockRestore()
             pushSpy.mockRestore()
@@ -253,10 +314,6 @@ describe('VaultManager', () => {
                 localPath: tempDir,
             })
 
-            const pullSpy = spyOn(git, 'pull').mockResolvedValue({
-                success: true,
-                output: 'OK',
-            })
             const addSpy = spyOn(git, 'add').mockResolvedValue({
                 success: false,
                 output: '',
@@ -268,7 +325,6 @@ describe('VaultManager', () => {
             expect(result.success).toBe(false)
             expect(result.error).toContain('Failed to stage file')
 
-            pullSpy.mockRestore()
             addSpy.mockRestore()
         })
 
@@ -279,10 +335,6 @@ describe('VaultManager', () => {
                 localPath: tempDir,
             })
 
-            const pullSpy = spyOn(git, 'pull').mockResolvedValue({
-                success: true,
-                output: 'OK',
-            })
             const addSpy = spyOn(git, 'add').mockResolvedValue({
                 success: true,
                 output: '',
@@ -303,32 +355,15 @@ describe('VaultManager', () => {
             expect(result.sha).toBe('abc123') // Commit succeeded
             expect(result.error).toContain('failed to push')
 
-            pullSpy.mockRestore()
             addSpy.mockRestore()
             commitSpy.mockRestore()
             pushSpy.mockRestore()
         })
 
-        it('should return error if pull fails before write', async () => {
-            const manager = new VaultManager({
-                repoUrl: 'https://github.com/test/repo',
-                pat: 'test-token',
-                localPath: tempDir,
-            })
-
-            const pullSpy = spyOn(git, 'pull').mockResolvedValue({
-                success: false,
-                output: '',
-                error: 'Network error',
-            })
-
-            const result = await manager.commitAndPush('test.md', 'Test commit')
-
-            expect(result.success).toBe(false)
-            expect(result.error).toContain('Failed to pull latest changes')
-
-            pullSpy.mockRestore()
-        })
+        // Note: Pull is no longer called before write operations.
+        // The pull functionality is only used during initialize() and onSessionConnect().
+        // This simplifies the write flow and prevents "unstaged changes" errors
+        // when files are written to disk before commitAndPush is called.
 
         it('should serialize concurrent writes with mutex', async () => {
             const manager = new VaultManager({
@@ -340,14 +375,10 @@ describe('VaultManager', () => {
             // Track the order of operations
             const operationOrder: string[] = []
 
-            const pullSpy = spyOn(git, 'pull').mockImplementation(async () => {
-                operationOrder.push('pull-start')
-                await new Promise(r => setTimeout(r, 10))
-                operationOrder.push('pull-end')
-                return { success: true, output: 'OK' }
-            })
             const addSpy = spyOn(git, 'add').mockImplementation(async (_cwd, filePath) => {
-                operationOrder.push(`add-${filePath}`)
+                operationOrder.push(`add-${filePath}-start`)
+                await new Promise(r => setTimeout(r, 10))
+                operationOrder.push(`add-${filePath}-end`)
                 return { success: true, output: '' }
             })
             const commitSpy = spyOn(git, 'commit').mockImplementation(async (_cwd, message) => {
@@ -370,18 +401,61 @@ describe('VaultManager', () => {
 
             // With mutex, operations should be serialized:
             // First write completes fully before second starts
-            // The order should be: pull-start, pull-end, add-file1, commit-Commit 1, push,
-            //                      pull-start, pull-end, add-file2, commit-Commit 2, push
+            // The order should be: add-file1-start, add-file1-end, commit-Commit 1, push,
+            //                      add-file2-start, add-file2-end, commit-Commit 2, push
             const firstPushIndex = operationOrder.indexOf('push')
-            const secondPullStartIndex = operationOrder.lastIndexOf('pull-start')
+            const secondAddStartIndex = operationOrder.indexOf('add-file2.md-start')
 
-            // Second pull should start after first push
-            expect(secondPullStartIndex).toBeGreaterThan(firstPushIndex)
+            // Second add should start after first push
+            expect(secondAddStartIndex).toBeGreaterThan(firstPushIndex)
 
-            pullSpy.mockRestore()
             addSpy.mockRestore()
             commitSpy.mockRestore()
             pushSpy.mockRestore()
+        })
+    })
+
+    describe('commitAndPush with real git (integration)', () => {
+        let integrationTempDir: string
+        let repoDir: string
+        let remoteDir: string
+
+        beforeEach(async () => {
+            integrationTempDir = await mkdtemp(join(tmpdir(), 'vault-integration-test-'))
+            repoDir = join(integrationTempDir, 'repo')
+            remoteDir = join(integrationTempDir, 'remote')
+            await mkdir(repoDir)
+            await setupTestRepoWithRemote(repoDir, remoteDir)
+        })
+
+        afterEach(async () => {
+            await rm(integrationTempDir, { recursive: true, force: true })
+        })
+
+        it('should handle consecutive writes to tracked files', async () => {
+            const manager = new VaultManager({
+                repoUrl: remoteDir,
+                pat: 'unused',
+                localPath: repoDir,
+            })
+
+            // First write - create a new file and commit
+            // This simulates what write_file tool does: write to disk, then commitAndPush
+            await writeFile(join(repoDir, 'test.md'), 'initial content')
+            const result1 = await manager.commitAndPush('test.md', 'first commit')
+            expect(result1.success).toBe(true)
+            expect(result1.sha).toBeTruthy()
+
+            // Second write - modify the same tracked file
+            // This is where the bug occurs: file is written to disk before commitAndPush,
+            // but commitAndPush tries to pull --rebase first, which fails with unstaged changes
+            await writeFile(join(repoDir, 'test.md'), 'modified content')
+            const result2 = await manager.commitAndPush('test.md', 'second commit')
+
+            // This assertion currently FAILS with:
+            // "Failed to pull latest changes: cannot pull with rebase: You have unstaged changes"
+            expect(result2.success).toBe(true)
+            expect(result2.sha).toBeTruthy()
         })
     })
 
@@ -401,6 +475,123 @@ describe('VaultManager', () => {
             await manager.onSessionConnect()
 
             expect(pullSpy).toHaveBeenCalled()
+
+            pullSpy.mockRestore()
+        })
+    })
+
+    describe('pullIfStale', () => {
+        it('should pull if never pulled before', async () => {
+            const manager = new VaultManager({
+                repoUrl: 'https://github.com/test/repo',
+                pat: 'test-token',
+                localPath: tempDir,
+            })
+
+            const pullSpy = spyOn(git, 'pull').mockResolvedValue({
+                success: true,
+                output: 'OK',
+            })
+
+            await manager.pullIfStale()
+
+            expect(pullSpy).toHaveBeenCalled()
+
+            pullSpy.mockRestore()
+        })
+
+        it('should pull if last pull was longer ago than threshold', async () => {
+            const manager = new VaultManager({
+                repoUrl: 'https://github.com/test/repo',
+                pat: 'test-token',
+                localPath: tempDir,
+            })
+
+            const pullSpy = spyOn(git, 'pull').mockResolvedValue({
+                success: true,
+                output: 'OK',
+            })
+
+            // First pull to set lastPullTime
+            await manager.pullIfStale()
+            expect(pullSpy).toHaveBeenCalledTimes(1)
+
+            // Simulate time passing by manipulating internal state
+            // @ts-expect-error accessing private property for testing
+            manager.lastPullTime = Date.now() - 60000 // 60 seconds ago
+
+            // Should pull again since threshold exceeded
+            await manager.pullIfStale()
+            expect(pullSpy).toHaveBeenCalledTimes(2)
+
+            pullSpy.mockRestore()
+        })
+
+        it('should NOT pull if last pull was recent', async () => {
+            const manager = new VaultManager({
+                repoUrl: 'https://github.com/test/repo',
+                pat: 'test-token',
+                localPath: tempDir,
+            })
+
+            const pullSpy = spyOn(git, 'pull').mockResolvedValue({
+                success: true,
+                output: 'OK',
+            })
+
+            // First pull
+            await manager.pullIfStale()
+            expect(pullSpy).toHaveBeenCalledTimes(1)
+
+            // Immediate second call should NOT pull (within threshold)
+            await manager.pullIfStale()
+            expect(pullSpy).toHaveBeenCalledTimes(1) // Still 1, not 2
+
+            pullSpy.mockRestore()
+        })
+
+        it('should update lastPullTime after successful pull', async () => {
+            const manager = new VaultManager({
+                repoUrl: 'https://github.com/test/repo',
+                pat: 'test-token',
+                localPath: tempDir,
+            })
+
+            const pullSpy = spyOn(git, 'pull').mockResolvedValue({
+                success: true,
+                output: 'OK',
+            })
+
+            const beforePull = Date.now()
+            await manager.pullIfStale()
+            const afterPull = Date.now()
+
+            // @ts-expect-error accessing private property for testing
+            expect(manager.lastPullTime).toBeGreaterThanOrEqual(beforePull)
+            // @ts-expect-error accessing private property for testing
+            expect(manager.lastPullTime).toBeLessThanOrEqual(afterPull)
+
+            pullSpy.mockRestore()
+        })
+
+        it('should NOT update lastPullTime if pull fails', async () => {
+            const manager = new VaultManager({
+                repoUrl: 'https://github.com/test/repo',
+                pat: 'test-token',
+                localPath: tempDir,
+            })
+
+            const pullSpy = spyOn(git, 'pull').mockResolvedValue({
+                success: false,
+                output: '',
+                error: 'Network error',
+            })
+
+            await manager.pullIfStale()
+
+            // lastPullTime should still be 0 since pull failed
+            // @ts-expect-error accessing private property for testing
+            expect(manager.lastPullTime).toBe(0)
 
             pullSpy.mockRestore()
         })
