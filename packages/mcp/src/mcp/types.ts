@@ -74,6 +74,16 @@ export interface GlobOutput {
     files: FileMatch[]
 }
 
+// Delete file types
+export interface DeleteFileInput {
+    file_path: string
+}
+
+export interface DeleteFileOutput {
+    success: boolean
+    sha: string
+}
+
 // Grep types
 export interface GrepInput {
     pattern: string
