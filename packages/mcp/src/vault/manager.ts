@@ -1,11 +1,14 @@
 /**
  * Vault Manager - handles git operations for the vault
+ *
+ * Implements the StorageProvider interface for Git-based storage.
  */
 
 import { existsSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import * as git from './git.js'
 import type { VaultConfig, CommitResult } from './types.js'
+import type { StorageProvider, StorageResult } from '../storage/types.js'
 
 /**
  * Simple mutex for serializing write operations
@@ -35,7 +38,7 @@ class Mutex {
     }
 }
 
-export class VaultManager {
+export class VaultManager implements StorageProvider {
     private config: VaultConfig
     private initialized = false
     private writeMutex = new Mutex()
@@ -131,6 +134,38 @@ export class VaultManager {
                 this.lastPullTime = now
             }
         }
+    }
+
+    // ============================================
+    // StorageProvider interface methods
+    // ============================================
+
+    /**
+     * Persist changes for a file (StorageProvider interface)
+     * Commits and pushes the file to the remote repository.
+     */
+    async persist(filePath: string, operation: string): Promise<StorageResult> {
+        const result = await this.commitAndPush(filePath, operation)
+        return {
+            success: result.success,
+            error: result.error,
+        }
+    }
+
+    /**
+     * Sync with remote if stale (StorageProvider interface)
+     * Alias for pullIfStale.
+     */
+    async syncIfStale(): Promise<void> {
+        await this.pullIfStale()
+    }
+
+    /**
+     * Full sync with remote (StorageProvider interface)
+     * Pulls latest changes from the remote repository.
+     */
+    async sync(): Promise<StorageResult> {
+        return await this.pull()
     }
 
     /**

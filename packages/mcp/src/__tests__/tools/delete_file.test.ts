@@ -40,7 +40,8 @@ describe('deleteFileFromVault', () => {
         })
 
         expect(result.success).toBe(true)
-        expect(result.sha).toBe('abc123def456')
+        // Response should NOT include storage-specific details like sha
+        expect(result).not.toHaveProperty('sha')
 
         // Verify file was deleted
         await expect(access(join(vault.path, 'to-delete.md'))).rejects.toThrow()

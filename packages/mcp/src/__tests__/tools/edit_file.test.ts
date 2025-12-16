@@ -31,7 +31,8 @@ describe('editFileInVault', () => {
 
         expect(result.success).toBe(true)
         expect(result.replacements).toBe(1)
-        expect(result.sha).toBe('abc123def456')
+        // Response should NOT include storage-specific details like sha
+        expect(result).not.toHaveProperty('sha')
 
         const content = await readFile(join(vault.path, 'single.md'), 'utf-8')
         expect(content).toBe('Hello, Universe!')
