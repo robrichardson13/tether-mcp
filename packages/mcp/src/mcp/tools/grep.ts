@@ -211,7 +211,13 @@ export async function grepInVault(vaultPath: string, input: GrepInput): Promise<
         // Determine file filter pattern
         let fileFilter = '**/*'
         if (globPattern) {
-            fileFilter = globPattern
+            // Make glob recursive by default to match Claude Code behavior
+            // *.md -> **/*.md, but **/*.md stays as-is
+            if (!globPattern.includes('**/') && !globPattern.startsWith('/')) {
+                fileFilter = `**/${globPattern}`
+            } else {
+                fileFilter = globPattern
+            }
         } else if (fileType) {
             const typeGlob = getGlobFromType(fileType)
             if (typeGlob) {
@@ -222,7 +228,7 @@ export async function grepInVault(vaultPath: string, input: GrepInput): Promise<
         // Find files to search
         files = await fg(fileFilter, {
             cwd: absoluteBasePath,
-            dot: false,
+            dot: true, // Include hidden directories like .obsidian to match Claude Code
             ignore: ['**/node_modules/**', '**/.git/**', '**/*.{png,jpg,jpeg,gif,pdf,zip,tar,gz}'],
             absolute: true,
             followSymbolicLinks: false,

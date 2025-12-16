@@ -198,16 +198,16 @@ describe('grepInVault', () => {
             expect(matches.every(m => m.file.endsWith('.md'))).toBe(true)
         })
 
-        it('should require **/ for recursive glob matching', async () => {
+        it('should make glob patterns recursive by default', async () => {
             const result = await grepInVault(vault.path, {
                 pattern: 'hello',
-                glob: '*.md', // Only root-level .md files
+                glob: '*.md', // Should now match recursively like Claude Code
                 output_mode: 'files_with_matches',
             })
 
             const matches = result.matches as GrepFileMatch[]
-            // Should not find nested files without **/
-            expect(matches.every(m => !m.file.includes('/'))).toBe(true)
+            // Should find nested files with just *.md (converted to **/*.md internally)
+            expect(matches.some(m => m.file.includes('/'))).toBe(true)
         })
     })
 
@@ -404,14 +404,15 @@ describe('grepInVault', () => {
     })
 
     describe('edge cases', () => {
-        it('should exclude hidden files', async () => {
+        it('should include hidden files by default', async () => {
             const result = await grepInVault(vault.path, {
                 pattern: 'secret',
                 output_mode: 'files_with_matches',
             })
 
             const matches = result.matches as GrepFileMatch[]
-            expect(matches.length).toBe(0)
+            // Should find .hidden/secret.md (matches Claude Code behavior)
+            expect(matches.some(m => m.file.includes('.hidden/'))).toBe(true)
         })
 
         it('should return relative file paths', async () => {
