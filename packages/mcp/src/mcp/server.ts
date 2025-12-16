@@ -25,11 +25,16 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
     server.registerTool(
         'read_file',
         {
-            description: 'Read a file from the vault with optional line range. Returns content with line numbers.',
+            description:
+                'Read a file from the vault with optional line range. Returns content with line numbers and metadata about truncation.',
             inputSchema: {
                 file_path: z.string().describe("Path relative to vault root, e.g., 'notes/project.md'"),
                 offset: z.number().optional().describe('Starting line number (1-indexed, default: 1)'),
                 limit: z.number().optional().describe('Maximum number of lines to return (default: 2000)'),
+                max_chars: z
+                    .number()
+                    .optional()
+                    .describe('Maximum characters in response (default: 100000, ~25k tokens)'),
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
             } as any,
             annotations: {
@@ -39,7 +44,7 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
                 idempotentHint: true,
             },
         },
-        async (args: { file_path: string; offset?: number; limit?: number }) => {
+        async (args: { file_path: string; offset?: number; limit?: number; max_chars?: number }) => {
             try {
                 // Sync with remote if stale before reading
                 await vaultManager.pullIfStale()
@@ -48,13 +53,18 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
                     file_path: args.file_path,
                     offset: args.offset,
                     limit: args.limit,
+                    max_chars: args.max_chars,
                 })
+
+                // Build response with metadata
+                const metadataLine = `[${result.metadata.chars} chars, ~${result.metadata.estimated_tokens} tokens, ${result.total_lines} total lines]`
+                const truncatedNote = result.metadata.suggestion ? `\n\n${result.metadata.suggestion}` : ''
 
                 return {
                     content: [
                         {
                             type: 'text' as const,
-                            text: result.content,
+                            text: result.content + truncatedNote + `\n\n${metadataLine}`,
                         },
                     ],
                 }
@@ -282,10 +292,11 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
         'glob',
         {
             description:
-                'Find files matching a glob pattern. Results are sorted by modification time (most recent first).',
+                'Find files matching a glob pattern. Results are sorted by modification time (most recent first). Limited to prevent context overflow.',
             inputSchema: {
                 pattern: z.string().describe("Glob pattern, e.g., '**/*.md' for all markdown files"),
                 path: z.string().optional().describe('Base directory to search from (default: vault root)'),
+                limit: z.number().optional().describe('Maximum files to return (default: 100)'),
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
             } as any,
             annotations: {
@@ -295,7 +306,7 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
                 idempotentHint: true,
             },
         },
-        async (args: { pattern: string; path?: string }) => {
+        async (args: { pattern: string; path?: string; limit?: number }) => {
             try {
                 // Sync with remote if stale before reading
                 await vaultManager.pullIfStale()
@@ -303,17 +314,22 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
                 const result = await globInVault(vaultManager.path, {
                     pattern: args.pattern,
                     path: args.path,
+                    limit: args.limit,
                 })
 
                 const formatted = result.files
                     .map(file => `${file.path} (${file.size} bytes, ${file.modified_at})`)
                     .join('\n')
 
+                // Build response with metadata
+                const truncatedNote = result.metadata.suggestion ? `\n\n${result.metadata.suggestion}` : ''
+                const metadataLine = `[${result.files.length} files, ${result.metadata.chars} chars, ~${result.metadata.estimated_tokens} tokens]`
+
                 return {
                     content: [
                         {
                             type: 'text' as const,
-                            text: formatted || '(no matches)',
+                            text: (formatted || '(no matches)') + truncatedNote + `\n\n${metadataLine}`,
                         },
                     ],
                 }
@@ -336,7 +352,7 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
         'grep',
         {
             description:
-                'Search file contents using regular expressions. Default output shows only file paths (files_with_matches mode). Use output_mode: "content" to show matching lines.',
+                'Search file contents using regular expressions. Default output shows only file paths (files_with_matches mode). Use output_mode: "content" to show matching lines. Results are limited to prevent context overflow.',
             inputSchema: {
                 pattern: z.string().describe('Regular expression pattern to search for'),
                 path: z.string().optional().describe('File or directory to search in (default: vault root)'),
@@ -380,6 +396,10 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
                     .optional()
                     .describe('Enable multiline mode where patterns can span lines (default: false)'),
                 head_limit: z.number().optional().describe('Limit output to first N lines/entries (default: 100)'),
+                max_chars: z
+                    .number()
+                    .optional()
+                    .describe('Maximum characters in response (default: 30000, ~7.5k tokens)'),
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
             } as any,
             annotations: {
@@ -402,6 +422,7 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
             context?: number
             multiline?: boolean
             head_limit?: number
+            max_chars?: number
         }) => {
             try {
                 // Sync with remote if stale before reading
@@ -420,6 +441,7 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
                     context: args.context,
                     multiline: args.multiline,
                     head_limit: args.head_limit,
+                    max_chars: args.max_chars,
                 })
 
                 let formatted: string
@@ -465,13 +487,15 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
                     formatted = lines.join('\n')
                 }
 
-                const truncatedNote = result.truncated ? '\n\n(results truncated, refine your search)' : ''
+                // Build response with metadata
+                const truncatedNote = result.metadata.suggestion ? `\n\n${result.metadata.suggestion}` : ''
+                const metadataLine = `[${result.matches.length} results, ${result.metadata.chars} chars, ~${result.metadata.estimated_tokens} tokens${result.total_matches ? `, ${result.total_matches} total matches` : ''}]`
 
                 return {
                     content: [
                         {
                             type: 'text' as const,
-                            text: (formatted || '(no matches)') + truncatedNote,
+                            text: (formatted || '(no matches)') + truncatedNote + `\n\n${metadataLine}`,
                         },
                     ],
                 }
