@@ -167,6 +167,51 @@ describe('readFileFromVault', () => {
         expect(result.truncated).toBe(false)
     })
 
+    it('should include metadata in response', async () => {
+        await createTestFile(vault.path, 'metadata-test.md', 'Line 1\nLine 2\nLine 3\n')
+
+        const result = await readFileFromVault(vault.path, {
+            file_path: 'metadata-test.md',
+        })
+
+        expect(result.metadata).toBeDefined()
+        expect(result.metadata.chars).toBeGreaterThan(0)
+        expect(result.metadata.estimated_tokens).toBeGreaterThan(0)
+        expect(result.metadata.truncated).toBe(false)
+        expect(result.metadata.total_available).toBeGreaterThan(0)
+    })
+
+    it('should truncate by max_chars parameter', async () => {
+        // Create a file with enough content to test char limit
+        const lines = Array(100).fill('This is a test line with some content').join('\n')
+        await createTestFile(vault.path, 'char-limit-test.md', lines)
+
+        const result = await readFileFromVault(vault.path, {
+            file_path: 'char-limit-test.md',
+            max_chars: 500,
+        })
+
+        expect(result.content.length).toBeLessThanOrEqual(600) // Some buffer for line numbers
+        expect(result.truncated).toBe(true)
+        expect(result.metadata.truncated).toBe(true)
+        expect(result.metadata.suggestion).toBeDefined()
+        expect(result.metadata.suggestion).toContain('offset=')
+    })
+
+    it('should provide suggestion when truncated by lines', async () => {
+        const lines = Array(10).fill('Test line').join('\n')
+        await createTestFile(vault.path, 'line-truncate-test.md', lines)
+
+        const result = await readFileFromVault(vault.path, {
+            file_path: 'line-truncate-test.md',
+            limit: 3,
+        })
+
+        expect(result.truncated).toBe(true)
+        expect(result.metadata.suggestion).toBeDefined()
+        expect(result.metadata.suggestion).toContain('offset=')
+    })
+
     it('should handle files in nested directories', async () => {
         await createTestFile(vault.path, 'a/b/c/deep.md', 'Deep content\n')
 

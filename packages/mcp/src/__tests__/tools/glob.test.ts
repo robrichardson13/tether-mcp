@@ -130,6 +130,7 @@ describe('globInVault', () => {
         })
 
         expect(result.files).toEqual([])
+        expect(result.truncated).toBe(false)
     })
 
     it('should use relative paths from vault root', async () => {
@@ -139,5 +140,76 @@ describe('globInVault', () => {
 
         // All paths should be relative
         expect(result.files.every(f => !f.path.startsWith('/'))).toBe(true)
+    })
+
+    describe('metadata', () => {
+        it('should include metadata in response', async () => {
+            const result = await globInVault(vault.path, {
+                pattern: '**/*.md',
+            })
+
+            expect(result.metadata).toBeDefined()
+            expect(result.metadata.chars).toBeGreaterThanOrEqual(0)
+            expect(result.metadata.estimated_tokens).toBeGreaterThanOrEqual(0)
+            expect(result.metadata.truncated).toBe(result.truncated)
+        })
+
+        it('should report total_available when truncated', async () => {
+            const result = await globInVault(vault.path, {
+                pattern: '**/*.md',
+                limit: 2,
+            })
+
+            expect(result.truncated).toBe(true)
+            expect(result.files.length).toBe(2)
+            expect(result.metadata.total_available).toBeGreaterThan(2)
+        })
+
+        it('should include suggestion when truncated', async () => {
+            const result = await globInVault(vault.path, {
+                pattern: '**/*.md',
+                limit: 1,
+            })
+
+            expect(result.truncated).toBe(true)
+            expect(result.metadata.suggestion).toBeDefined()
+            expect(result.metadata.suggestion).toContain('more specific pattern')
+        })
+    })
+
+    describe('limit parameter', () => {
+        it('should limit results with limit parameter', async () => {
+            const result = await globInVault(vault.path, {
+                pattern: '**/*.md',
+                limit: 3,
+            })
+
+            expect(result.files.length).toBeLessThanOrEqual(3)
+            expect(result.truncated).toBe(true)
+        })
+
+        it('should not truncate when under limit', async () => {
+            const result = await globInVault(vault.path, {
+                pattern: 'README.md',
+                limit: 100,
+            })
+
+            expect(result.truncated).toBe(false)
+        })
+
+        it('should use default limit of 100', async () => {
+            // Create 150 test files
+            for (let i = 0; i < 150; i++) {
+                await createTestFile(vault.path, `limit-test/file${i}.txt`, `content ${i}`)
+            }
+
+            const result = await globInVault(vault.path, {
+                pattern: 'limit-test/*.txt',
+            })
+
+            expect(result.files.length).toBeLessThanOrEqual(100)
+            expect(result.truncated).toBe(true)
+            expect(result.metadata.total_available).toBe(150)
+        })
     })
 })
