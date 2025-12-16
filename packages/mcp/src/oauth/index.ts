@@ -2,6 +2,8 @@ export {
     setOAuthConfig,
     getOAuthConfigFromEnv,
     isOAuthEnabled,
+    isBearerTokenEnabled,
+    getBearerToken,
     clearAllTokens,
     validateClientCredentials,
     validateClientId,

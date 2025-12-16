@@ -37,6 +37,6 @@ export default tseslint.config(
         },
     },
     {
-        ignores: ['**/node_modules/**', '**/dist/**', '**/*.d.ts'],
+        ignores: ['**/node_modules/**', '**/dist/**', '**/*.d.ts', '**/data/vault/**'],
     },
 )

@@ -17,6 +17,7 @@ import {
     setOAuthConfig,
     getOAuthConfigFromEnv,
     isOAuthEnabled,
+    isBearerTokenEnabled,
 } from './oauth/index.js'
 
 const app = new Hono()
@@ -25,11 +26,14 @@ const app = new Hono()
 app.use('*', logger())
 app.use('*', cors())
 
-// Initialize OAuth if configured
+// Initialize authentication
 const oauthEnabled = isOAuthEnabled()
+const bearerTokenEnabled = isBearerTokenEnabled()
+const authEnabled = oauthEnabled || bearerTokenEnabled
+
 if (oauthEnabled) {
     setOAuthConfig(getOAuthConfigFromEnv())
-    console.log('[oauth] OAuth authentication enabled')
+    console.log('[auth] OAuth authentication enabled')
 
     // OAuth routes (public - handles auth flow)
     app.route('/oauth', createOAuthRoutes())
@@ -79,11 +83,17 @@ if (oauthEnabled) {
             authorization_servers: [baseUrl],
         })
     })
+}
 
-    // Protect MCP POST endpoint with OAuth middleware
+if (bearerTokenEnabled) {
+    console.log('[auth] Static bearer token authentication enabled (MCP_AUTH_TOKEN)')
+}
+
+if (authEnabled) {
+    // Protect MCP endpoint with auth middleware (validates OAuth tokens or static bearer token)
     app.use('/mcp', oauthMiddleware())
 } else {
-    console.log('[oauth] OAuth disabled - no OAUTH_CLIENT_ID/OAUTH_CLIENT_SECRET set')
+    console.log('[auth] No authentication configured - MCP endpoint is public')
 }
 
 // Health check
@@ -167,7 +177,11 @@ const oauthEndpoints = oauthEnabled
 ║   - GET  /.well-known/oauth-protected-resource                ║`
     : ''
 
-const authStatus = oauthEnabled ? 'OAuth ENABLED' : 'NO AUTH (public)'
+// Build auth status string
+const authModes: string[] = []
+if (oauthEnabled) authModes.push('OAuth')
+if (bearerTokenEnabled) authModes.push('Bearer Token')
+const authStatus = authModes.length > 0 ? authModes.join(' + ') : 'NO AUTH (public)'
 
 console.log(`
 ╔════════════════════════════════════════════════════════════╗
