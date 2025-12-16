@@ -3,7 +3,7 @@
  * Aligned with Claude Code's Grep tool implementation
  */
 
-import { readFile, realpath, lstat } from 'node:fs/promises'
+import { readFile, realpath, lstat, stat } from 'node:fs/promises'
 import { relative, resolve } from 'node:path'
 import fg from 'fast-glob'
 import { validatePath } from './read_file.js'
@@ -183,25 +183,42 @@ export async function grepInVault(vaultPath: string, input: GrepInput): Promise<
         throw new Error(`Invalid regex pattern: ${pattern}`)
     }
 
-    // Determine file filter pattern
-    let fileFilter = '**/*'
-    if (globPattern) {
-        fileFilter = globPattern
-    } else if (fileType) {
-        const typeGlob = getGlobFromType(fileType)
-        if (typeGlob) {
-            fileFilter = typeGlob
-        }
+    // Check if path is a file or directory
+    let files: string[]
+    let pathIsFile = false
+
+    try {
+        const pathStat = await stat(absoluteBasePath)
+        pathIsFile = pathStat.isFile()
+    } catch {
+        // Path doesn't exist, let the existing logic handle it
     }
 
-    // Find files to search
-    const files = await fg(fileFilter, {
-        cwd: absoluteBasePath,
-        dot: false,
-        ignore: ['**/node_modules/**', '**/.git/**', '**/*.{png,jpg,jpeg,gif,pdf,zip,tar,gz}'],
-        absolute: true,
-        followSymbolicLinks: false,
-    })
+    if (pathIsFile) {
+        // Path is a specific file - search only that file
+        files = [absoluteBasePath]
+    } else {
+        // Path is a directory - use fast-glob to find files
+        // Determine file filter pattern
+        let fileFilter = '**/*'
+        if (globPattern) {
+            fileFilter = globPattern
+        } else if (fileType) {
+            const typeGlob = getGlobFromType(fileType)
+            if (typeGlob) {
+                fileFilter = typeGlob
+            }
+        }
+
+        // Find files to search
+        files = await fg(fileFilter, {
+            cwd: absoluteBasePath,
+            dot: false,
+            ignore: ['**/node_modules/**', '**/.git/**', '**/*.{png,jpg,jpeg,gif,pdf,zip,tar,gz}'],
+            absolute: true,
+            followSymbolicLinks: false,
+        })
+    }
 
     // Calculate effective context
     const effectiveContextBefore = context > 0 ? context : context_before
