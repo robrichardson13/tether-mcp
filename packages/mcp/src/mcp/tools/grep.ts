@@ -10,7 +10,15 @@ import { validatePath } from './read_file.js'
 import type { GrepInput, GrepOutput, GrepContentMatch, GrepFileMatch, GrepCountMatch } from '../types.js'
 
 const DEFAULT_HEAD_LIMIT = 100
+const DEFAULT_MAX_CHARS = 30000 // ~7.5k tokens
 const MAX_MATCHES = DEFAULT_HEAD_LIMIT // Fallback when head_limit is explicitly 0
+
+/**
+ * Estimate tokens from character count (rough approximation)
+ */
+function estimateTokens(chars: number): number {
+    return Math.ceil(chars / 4)
+}
 
 // Common file type to extension mappings (similar to ripgrep --type)
 const FILE_TYPE_EXTENSIONS: Record<string, string[]> = {
@@ -166,6 +174,7 @@ export async function grepInVault(vaultPath: string, input: GrepInput): Promise<
         context = 0,
         multiline = false,
         head_limit = DEFAULT_HEAD_LIMIT,
+        max_chars = DEFAULT_MAX_CHARS,
     } = input
 
     // Validate base path
@@ -229,13 +238,11 @@ export async function grepInVault(vaultPath: string, input: GrepInput): Promise<
 
     if (output_mode === 'files_with_matches') {
         const matches: GrepFileMatch[] = []
+        let totalMatchCount = 0
+        let currentChars = 0
+        let truncatedByChars = false
 
         for (const filePath of files) {
-            if (matches.length >= effectiveLimit) {
-                truncated = true
-                break
-            }
-
             if (!(await isPathSafe(vaultPath, filePath))) {
                 continue
             }
@@ -245,26 +252,62 @@ export async function grepInVault(vaultPath: string, input: GrepInput): Promise<
                 regex.lastIndex = 0
 
                 if (regex.test(content)) {
+                    totalMatchCount++
+
+                    // Check if we've hit the entry limit
+                    if (matches.length >= effectiveLimit) {
+                        truncated = true
+                        continue // Keep counting total matches
+                    }
+
                     const relativePath = relative(vaultPath, filePath)
+                    const entryLength = relativePath.length + 1 // +1 for newline
+
+                    // Check character limit
+                    if (currentChars + entryLength > max_chars && matches.length > 0) {
+                        truncatedByChars = true
+                        truncated = true
+                        continue // Keep counting total matches
+                    }
+
                     matches.push({ file: relativePath })
+                    currentChars += entryLength
                 }
             } catch {
                 // Skip files that can't be read
             }
         }
 
-        return { matches, truncated, output_mode }
+        // Calculate output size for metadata
+        const outputText = matches.map(m => m.file).join('\n')
+        const suggestion =
+            truncated && totalMatchCount > matches.length
+                ? `Found ${totalMatchCount} matching files, showing ${matches.length}. Narrow your search pattern for more specific results.`
+                : undefined
+
+        return {
+            matches,
+            truncated: truncated || truncatedByChars,
+            output_mode,
+            total_matches: totalMatchCount,
+            metadata: {
+                chars: outputText.length,
+                estimated_tokens: estimateTokens(outputText.length),
+                truncated: truncated || truncatedByChars,
+                total_available: totalMatchCount,
+                suggestion,
+            },
+        }
     }
 
     if (output_mode === 'count') {
         const matches: GrepCountMatch[] = []
+        let totalFilesWithMatches = 0
+        let totalMatchCount = 0
+        let currentChars = 0
+        let truncatedByChars = false
 
         for (const filePath of files) {
-            if (matches.length >= effectiveLimit) {
-                truncated = true
-                break
-            }
-
             if (!(await isPathSafe(vaultPath, filePath))) {
                 continue
             }
@@ -282,26 +325,63 @@ export async function grepInVault(vaultPath: string, input: GrepInput): Promise<
                 }
 
                 if (count > 0) {
+                    totalFilesWithMatches++
+                    totalMatchCount += count
+
+                    // Check if we've hit the entry limit
+                    if (matches.length >= effectiveLimit) {
+                        truncated = true
+                        continue // Keep counting totals
+                    }
+
                     const relativePath = relative(vaultPath, filePath)
+                    const entryText = `${relativePath}:${count}`
+                    const entryLength = entryText.length + 1 // +1 for newline
+
+                    // Check character limit
+                    if (currentChars + entryLength > max_chars && matches.length > 0) {
+                        truncatedByChars = true
+                        truncated = true
+                        continue // Keep counting totals
+                    }
+
                     matches.push({ file: relativePath, count })
+                    currentChars += entryLength
                 }
             } catch {
                 // Skip files that can't be read
             }
         }
 
-        return { matches, truncated, output_mode }
+        // Calculate output size for metadata
+        const outputText = matches.map(m => `${m.file}:${m.count}`).join('\n')
+        const suggestion =
+            truncated && totalFilesWithMatches > matches.length
+                ? `Found matches in ${totalFilesWithMatches} files (${totalMatchCount} total matches), showing ${matches.length} files. Narrow your search pattern for more specific results.`
+                : undefined
+
+        return {
+            matches,
+            truncated: truncated || truncatedByChars,
+            output_mode,
+            total_matches: totalMatchCount,
+            metadata: {
+                chars: outputText.length,
+                estimated_tokens: estimateTokens(outputText.length),
+                truncated: truncated || truncatedByChars,
+                total_available: totalFilesWithMatches,
+                suggestion,
+            },
+        }
     }
 
     // output_mode === 'content'
     const matches: GrepContentMatch[] = []
+    let totalLineMatches = 0
+    let currentChars = 0
+    let truncatedByChars = false
 
     for (const filePath of files) {
-        if (matches.length >= effectiveLimit) {
-            truncated = true
-            break
-        }
-
         if (!(await isPathSafe(vaultPath, filePath))) {
             continue
         }
@@ -319,9 +399,23 @@ export async function grepInVault(vaultPath: string, input: GrepInput): Promise<
 
             if (lineMatches.length > 0) {
                 const relativePath = relative(vaultPath, filePath)
+                // Count only actual matches, not context lines
+                totalLineMatches += lineMatches.filter(m => m.isMatch).length
 
                 for (const lineMatch of lineMatches) {
+                    // Check if we've hit the entry limit
                     if (matches.length >= effectiveLimit) {
+                        truncated = true
+                        break
+                    }
+
+                    // Estimate entry size for char limit
+                    const entryText = `${relativePath}:${lineMatch.lineNumber}:${lineMatch.content}`
+                    const entryLength = entryText.length + 1 // +1 for newline
+
+                    // Check character limit
+                    if (currentChars + entryLength > max_chars && matches.length > 0) {
+                        truncatedByChars = true
                         truncated = true
                         break
                     }
@@ -332,6 +426,12 @@ export async function grepInVault(vaultPath: string, input: GrepInput): Promise<
                         content: lineMatch.content,
                         is_context: !lineMatch.isMatch,
                     })
+                    currentChars += entryLength
+                }
+
+                // If we've truncated, stop processing more files
+                if (truncated || truncatedByChars) {
+                    break
                 }
             }
         } catch {
@@ -339,5 +439,23 @@ export async function grepInVault(vaultPath: string, input: GrepInput): Promise<
         }
     }
 
-    return { matches, truncated, output_mode }
+    // Build suggestion for truncated results
+    const suggestion =
+        truncated && totalLineMatches > matches.filter(m => !m.is_context).length
+            ? `Results truncated. Found at least ${totalLineMatches} matches. Narrow your search pattern or use files_with_matches mode first.`
+            : undefined
+
+    return {
+        matches,
+        truncated: truncated || truncatedByChars,
+        output_mode,
+        total_matches: totalLineMatches,
+        metadata: {
+            chars: currentChars,
+            estimated_tokens: estimateTokens(currentChars),
+            truncated: truncated || truncatedByChars,
+            total_available: totalLineMatches,
+            suggestion,
+        },
+    }
 }

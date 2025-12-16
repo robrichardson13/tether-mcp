@@ -78,8 +78,20 @@ export async function validatePathWithSymlinks(vaultPath: string, filePath: stri
     }
 }
 
+// Default limits - aligned with Claude Code
+const DEFAULT_LINE_LIMIT = 2000
+const DEFAULT_MAX_CHARS = 100000 // ~25k tokens
+const LINE_TRUNCATE_LENGTH = 2000
+
+/**
+ * Estimate tokens from character count (rough approximation)
+ */
+function estimateTokens(chars: number): number {
+    return Math.ceil(chars / 4)
+}
+
 export async function readFileFromVault(vaultPath: string, input: ReadFileInput): Promise<ReadFileOutput> {
-    const { file_path, offset = 1, limit = 2000 } = input
+    const { file_path, offset = 1, limit = DEFAULT_LINE_LIMIT, max_chars = DEFAULT_MAX_CHARS } = input
 
     // Validate path (including symlink check)
     const absolutePath = await validatePathWithSymlinks(vaultPath, file_path)
@@ -102,30 +114,64 @@ export async function readFileFromVault(vaultPath: string, input: ReadFileInput)
     // Split into lines
     const allLines = content.split('\n')
     const totalLines = allLines.length
+    const totalChars = content.length
 
     // Apply offset and limit (offset is 1-indexed)
     const startIndex = Math.max(0, offset - 1)
     const endIndex = Math.min(allLines.length, startIndex + limit)
     const selectedLines = allLines.slice(startIndex, endIndex)
-    const truncated = endIndex < allLines.length
+    const truncatedByLines = endIndex < allLines.length
+    let truncatedByChars = false
 
     // Calculate max digits for line numbers
     const maxLineNum = startIndex + selectedLines.length
     const maxDigits = maxLineNum.toString().length
 
-    // Format with line numbers (cat -n style)
-    const formattedContent = selectedLines
-        .map((line, idx) => {
-            const lineNum = startIndex + idx + 1
-            // Truncate long lines
-            const truncatedLine = line.length > 2000 ? line.slice(0, 2000) + '...' : line
-            return `${formatLineNumber(lineNum, maxDigits)}${truncatedLine}`
-        })
-        .join('\n')
+    // Format with line numbers (cat -n style), applying character limit
+    const formattedLines: string[] = []
+    let currentChars = 0
+
+    for (let idx = 0; idx < selectedLines.length; idx++) {
+        const lineNum = startIndex + idx + 1
+        const line = selectedLines[idx]
+        // Truncate long lines
+        const truncatedLine = line.length > LINE_TRUNCATE_LENGTH ? line.slice(0, LINE_TRUNCATE_LENGTH) + '...' : line
+        const formattedLine = `${formatLineNumber(lineNum, maxDigits)}${truncatedLine}`
+
+        // Check if adding this line would exceed max_chars
+        const lineLength = formattedLine.length + (formattedLines.length > 0 ? 1 : 0) // +1 for newline
+        if (currentChars + lineLength > max_chars && formattedLines.length > 0) {
+            truncatedByChars = true
+            break
+        }
+
+        formattedLines.push(formattedLine)
+        currentChars += lineLength
+    }
+
+    const formattedContent = formattedLines.join('\n')
+    const truncated = truncatedByLines || truncatedByChars
+
+    // Build suggestion if truncated
+    let suggestion: string | undefined
+    if (truncatedByChars) {
+        const linesReturned = formattedLines.length
+        suggestion = `File truncated at ${max_chars} chars (${linesReturned} lines shown). Use offset=${startIndex + linesReturned + 1} to continue reading.`
+    } else if (truncatedByLines) {
+        const nextOffset = startIndex + selectedLines.length + 1
+        suggestion = `File has ${totalLines} lines. Use offset=${nextOffset} to read more.`
+    }
 
     return {
         content: formattedContent,
         total_lines: totalLines,
         truncated,
+        metadata: {
+            chars: formattedContent.length,
+            estimated_tokens: estimateTokens(formattedContent.length),
+            truncated,
+            total_available: totalChars,
+            suggestion,
+        },
     }
 }

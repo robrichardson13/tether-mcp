@@ -2,17 +2,28 @@
  * MCP tool types
  */
 
+// Common metadata returned by read-oriented tools
+export interface ResponseMetadata {
+    chars: number // Total characters in response content
+    estimated_tokens: number // Estimated tokens (chars / 4)
+    truncated: boolean // Whether output was truncated
+    total_available?: number // Total chars/lines/items available before truncation
+    suggestion?: string // Suggestion for user if truncated
+}
+
 // Read file types
 export interface ReadFileInput {
     file_path: string
-    offset?: number
-    limit?: number
+    offset?: number // Starting line (1-indexed, default: 1)
+    limit?: number // Max lines to return (default: 2000)
+    max_chars?: number // Max characters in response (default: 100000)
 }
 
 export interface ReadFileOutput {
     content: string
     total_lines: number
     truncated: boolean
+    metadata: ResponseMetadata
 }
 
 // Write file types
@@ -60,6 +71,7 @@ export interface ListDirectoryOutput {
 export interface GlobInput {
     pattern: string
     path?: string
+    limit?: number // Max files to return (default: 100)
 }
 
 export interface FileMatch {
@@ -70,6 +82,8 @@ export interface FileMatch {
 
 export interface GlobOutput {
     files: FileMatch[]
+    truncated: boolean
+    metadata: ResponseMetadata
 }
 
 // Delete file types
@@ -96,7 +110,8 @@ export interface GrepInput {
     context_before?: number // -B flag, lines before match
     context?: number // -C flag, lines before AND after match
     multiline?: boolean // Enable multiline mode
-    head_limit?: number // Limit output to first N lines/entries
+    head_limit?: number // Limit output to first N lines/entries (default: 100)
+    max_chars?: number // Max total characters in response (default: 30000)
 }
 
 // Match for content output mode
@@ -125,4 +140,6 @@ export interface GrepOutput {
     matches: GrepContentMatch[] | GrepFileMatch[] | GrepCountMatch[]
     truncated: boolean
     output_mode: GrepOutputMode
+    total_matches?: number // Total matches found before truncation
+    metadata: ResponseMetadata
 }

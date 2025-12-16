@@ -434,4 +434,71 @@ describe('grepInVault', () => {
             expect(result.truncated).toBe(false)
         })
     })
+
+    describe('metadata', () => {
+        it('should include metadata in response', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'hello',
+                output_mode: 'files_with_matches',
+            })
+
+            expect(result.metadata).toBeDefined()
+            expect(result.metadata.chars).toBeGreaterThanOrEqual(0)
+            expect(result.metadata.estimated_tokens).toBeGreaterThanOrEqual(0)
+            expect(result.metadata.truncated).toBe(result.truncated)
+        })
+
+        it('should report total_matches when truncated', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'match',
+                output_mode: 'content',
+                head_limit: 5,
+            })
+
+            expect(result.truncated).toBe(true)
+            expect(result.total_matches).toBeDefined()
+            expect(result.total_matches).toBeGreaterThan(result.matches.length)
+        })
+
+        it('should include suggestion when truncated', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'match',
+                output_mode: 'files_with_matches',
+                head_limit: 1,
+            })
+
+            expect(result.truncated).toBe(true)
+            expect(result.metadata.suggestion).toBeDefined()
+            expect(result.metadata.suggestion).toContain('Narrow your search')
+        })
+    })
+
+    describe('max_chars parameter', () => {
+        it('should truncate by max_chars in content mode', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: 'match',
+                output_mode: 'content',
+                max_chars: 500,
+            })
+
+            expect(result.metadata.chars).toBeLessThanOrEqual(600) // Some buffer
+            expect(result.truncated).toBe(true)
+        })
+
+        it('should truncate by max_chars in files_with_matches mode', async () => {
+            // Create many files that match
+            for (let i = 0; i < 50; i++) {
+                await createTestFile(vault.path, `max-chars-test/file${i}.txt`, 'match content')
+            }
+
+            const result = await grepInVault(vault.path, {
+                pattern: 'match',
+                output_mode: 'files_with_matches',
+                path: 'max-chars-test',
+                max_chars: 200,
+            })
+
+            expect(result.metadata.chars).toBeLessThanOrEqual(300) // Some buffer
+        })
+    })
 })

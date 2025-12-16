@@ -8,6 +8,15 @@ import fg from 'fast-glob'
 import { validatePath } from './read_file.js'
 import type { GlobInput, GlobOutput, FileMatch } from '../types.js'
 
+const DEFAULT_LIMIT = 100
+
+/**
+ * Estimate tokens from character count (rough approximation)
+ */
+function estimateTokens(chars: number): number {
+    return Math.ceil(chars / 4)
+}
+
 /**
  * Check if a file path is safely within the vault (handles symlinks)
  */
@@ -29,7 +38,7 @@ async function isPathSafe(vaultPath: string, filePath: string): Promise<boolean>
 }
 
 export async function globInVault(vaultPath: string, input: GlobInput): Promise<GlobOutput> {
-    const { pattern, path: basePath = '' } = input
+    const { pattern, path: basePath = '', limit = DEFAULT_LIMIT } = input
 
     // Validate base path
     const absoluteBasePath = validatePath(vaultPath, basePath)
@@ -44,7 +53,7 @@ export async function globInVault(vaultPath: string, input: GlobInput): Promise<
     })
 
     // Get stats for each file
-    const files: FileMatch[] = []
+    const allFiles: FileMatch[] = []
     for (const match of matches) {
         try {
             // Security check: ensure file is within vault (handle symlinks)
@@ -56,7 +65,7 @@ export async function globInVault(vaultPath: string, input: GlobInput): Promise<
             if (stats.isFile()) {
                 // Calculate path relative to vault root
                 const relativePath = relative(vaultPath, match)
-                files.push({
+                allFiles.push({
                     path: relativePath,
                     modified_at: stats.mtime.toISOString(),
                     size: stats.size,
@@ -68,9 +77,30 @@ export async function globInVault(vaultPath: string, input: GlobInput): Promise<
     }
 
     // Sort by modified_at descending (most recent first)
-    files.sort((a, b) => {
+    allFiles.sort((a, b) => {
         return new Date(b.modified_at).getTime() - new Date(a.modified_at).getTime()
     })
 
-    return { files }
+    // Apply limit
+    const totalCount = allFiles.length
+    const truncated = totalCount > limit
+    const files = truncated ? allFiles.slice(0, limit) : allFiles
+
+    // Calculate output size for metadata
+    const outputText = files.map(f => `${f.path} (${f.size} bytes, ${f.modified_at})`).join('\n')
+    const suggestion = truncated
+        ? `Found ${totalCount} files, showing ${files.length}. Use a more specific pattern to narrow results.`
+        : undefined
+
+    return {
+        files,
+        truncated,
+        metadata: {
+            chars: outputText.length,
+            estimated_tokens: estimateTokens(outputText.length),
+            truncated,
+            total_available: totalCount,
+            suggestion,
+        },
+    }
 }
