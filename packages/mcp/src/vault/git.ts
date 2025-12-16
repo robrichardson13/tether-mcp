@@ -160,3 +160,24 @@ export async function status(cwd: string): Promise<GitResult> {
 export async function resetHard(cwd: string): Promise<GitResult> {
     return execGit(cwd, ['reset', '--hard', 'HEAD'])
 }
+
+/**
+ * Check if a rebase operation is in progress
+ * Detects both normal rebase (rebase-merge) and git-am style rebase (rebase-apply)
+ */
+export async function isRebaseInProgress(cwd: string): Promise<boolean> {
+    const { existsSync } = await import('node:fs')
+    const { join } = await import('node:path')
+
+    const rebaseMergeDir = join(cwd, '.git', 'rebase-merge')
+    const rebaseApplyDir = join(cwd, '.git', 'rebase-apply')
+
+    return existsSync(rebaseMergeDir) || existsSync(rebaseApplyDir)
+}
+
+/**
+ * Abort an in-progress rebase operation
+ */
+export async function rebaseAbort(cwd: string): Promise<GitResult> {
+    return execGit(cwd, ['rebase', '--abort'])
+}

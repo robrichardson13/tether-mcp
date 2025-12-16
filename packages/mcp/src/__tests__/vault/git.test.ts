@@ -218,3 +218,106 @@ describe('git helper tests without commits', () => {
         expect(branch === 'main' || branch === 'master').toBe(true)
     })
 })
+
+describe('rebase operations', () => {
+    let tempDir: string
+    let repoDir: string
+    let remoteDir: string
+
+    beforeEach(async () => {
+        tempDir = await mkdtemp(join(tmpdir(), 'git-rebase-test-'))
+        repoDir = join(tempDir, 'repo')
+        remoteDir = join(tempDir, 'remote')
+
+        // Create bare remote
+        await $`git init --bare ${remoteDir}`.quiet()
+
+        // Create local repo
+        await mkdir(repoDir)
+        await $`git init ${repoDir}`.quiet()
+        await $`git -C ${repoDir} config user.email "test@test.com"`.quiet()
+        await $`git -C ${repoDir} config user.name "Test User"`.quiet()
+        await $`git -C ${repoDir} config commit.gpgsign false`.quiet()
+        await $`git -C ${repoDir} remote add origin ${remoteDir}`.quiet()
+
+        // Create initial commit and push
+        await writeFile(join(repoDir, 'README.md'), '# Test Repo\n')
+        await $`git -C ${repoDir} add .`.quiet()
+        await $`git -C ${repoDir} commit --no-gpg-sign -m "Initial commit"`.quiet()
+        await $`git -C ${repoDir} push -u origin HEAD`.quiet()
+    })
+
+    afterEach(async () => {
+        await rm(tempDir, { recursive: true, force: true })
+    })
+
+    describe('isRebaseInProgress', () => {
+        it('should return false when no rebase in progress', async () => {
+            const result = await git.isRebaseInProgress(repoDir)
+            expect(result).toBe(false)
+        })
+
+        it('should return true when rebase-merge directory exists', async () => {
+            // Simulate interrupted rebase by creating the directory
+            const rebaseMergeDir = join(repoDir, '.git', 'rebase-merge')
+            await mkdir(rebaseMergeDir, { recursive: true })
+
+            const result = await git.isRebaseInProgress(repoDir)
+            expect(result).toBe(true)
+        })
+
+        it('should return true when rebase-apply directory exists', async () => {
+            // Simulate interrupted git-am style rebase
+            const rebaseApplyDir = join(repoDir, '.git', 'rebase-apply')
+            await mkdir(rebaseApplyDir, { recursive: true })
+
+            const result = await git.isRebaseInProgress(repoDir)
+            expect(result).toBe(true)
+        })
+    })
+
+    describe('rebaseAbort', () => {
+        it('should fail when no rebase in progress', async () => {
+            const result = await git.rebaseAbort(repoDir)
+            expect(result.success).toBe(false)
+        })
+
+        it('should abort an actual interrupted rebase', async () => {
+            // Create a conflict situation to get a real interrupted rebase
+            // First, create a second commit on remote (via a second clone)
+            const secondClone = join(tempDir, 'second-clone')
+            await $`git clone ${remoteDir} ${secondClone}`.quiet()
+            await $`git -C ${secondClone} config user.email "test2@test.com"`.quiet()
+            await $`git -C ${secondClone} config user.name "Test User 2"`.quiet()
+            await $`git -C ${secondClone} config commit.gpgsign false`.quiet()
+            await writeFile(join(secondClone, 'README.md'), '# Modified by second clone\n')
+            await $`git -C ${secondClone} add .`.quiet()
+            await $`git -C ${secondClone} commit --no-gpg-sign -m "Remote change"`.quiet()
+            await $`git -C ${secondClone} push`.quiet()
+
+            // Create conflicting local change
+            await writeFile(join(repoDir, 'README.md'), '# Modified locally\n')
+            await $`git -C ${repoDir} add .`.quiet()
+            await $`git -C ${repoDir} commit --no-gpg-sign -m "Local change"`.quiet()
+
+            // Try to pull --rebase (will fail with conflict)
+            try {
+                await $`git -C ${repoDir} pull --rebase origin HEAD`.quiet()
+            } catch {
+                // Expected to fail due to conflict
+            }
+
+            // Verify rebase is in progress
+            const inRebase = await git.isRebaseInProgress(repoDir)
+            expect(inRebase).toBe(true)
+
+            // Abort the rebase
+            const result = await git.rebaseAbort(repoDir)
+            expect(result.success).toBe(true)
+
+            // Verify rebase is no longer in progress
+            const stillInRebase = await git.isRebaseInProgress(repoDir)
+            expect(stillInRebase).toBe(false)
+        })
+    })
+})

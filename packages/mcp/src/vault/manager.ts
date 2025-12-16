@@ -42,6 +42,7 @@ export class VaultManager implements StorageProvider {
     private config: VaultConfig
     private initialized = false
     private writeMutex = new Mutex()
+    private pullMutex = new Mutex()
     private lastPullTime: number = 0
     private readonly pullStaleThresholdMs: number = 30000 // 30 seconds
 
@@ -54,6 +55,37 @@ export class VaultManager implements StorageProvider {
      */
     get path(): string {
         return this.config.localPath
+    }
+
+    /**
+     * Recover from interrupted rebase state
+     * @returns true if recovery was needed and succeeded, false if no recovery needed
+     */
+    private async recoverFromInterruptedRebase(): Promise<boolean> {
+        const inRebase = await git.isRebaseInProgress(this.config.localPath)
+        if (!inRebase) {
+            return false
+        }
+
+        console.warn('[vault] Interrupted rebase detected, aborting...')
+        const abortResult = await git.rebaseAbort(this.config.localPath)
+
+        if (abortResult.success) {
+            console.log('[vault] Successfully aborted interrupted rebase')
+            return true
+        }
+
+        // Fallback: try hard reset if abort fails
+        console.warn(`[vault] Rebase abort failed: ${abortResult.error}, attempting hard reset...`)
+        const resetResult = await git.resetHard(this.config.localPath)
+
+        if (resetResult.success) {
+            console.log('[vault] Successfully recovered via hard reset')
+            return true
+        }
+
+        console.error(`[vault] Recovery failed: ${resetResult.error}`)
+        return false
     }
 
     /**
@@ -70,6 +102,9 @@ export class VaultManager implements StorageProvider {
         if (isGitRepo) {
             // Set PAT for error sanitization (clone would have done this, but vault already exists)
             git.setPat(this.config.pat)
+
+            // Check for and recover from interrupted rebase (must be done before pull)
+            await this.recoverFromInterruptedRebase()
 
             // Check for dirty working tree (could be left from previous crash or bug)
             const statusResult = await git.status(this.config.localPath)
@@ -114,12 +149,45 @@ export class VaultManager implements StorageProvider {
      * @returns true if pull succeeded, false otherwise
      */
     async pull(): Promise<{ success: boolean; error?: string }> {
-        const result = await git.pull(this.config.localPath, { rebase: true })
-        if (!result.success) {
-            console.warn(`[vault] Pull failed: ${result.error}`)
-            return { success: false, error: result.error }
+        // Serialize pulls to prevent concurrent git operations
+        await this.pullMutex.acquire()
+
+        try {
+            // Check for and recover from any interrupted rebase before pulling
+            await this.recoverFromInterruptedRebase()
+
+            const result = await git.pull(this.config.localPath, { rebase: true })
+            if (!result.success) {
+                // Check if this is a rebase-related error that we can recover from
+                const isRebaseError =
+                    result.error?.includes('Cannot rebase onto multiple branches') ||
+                    result.error?.includes('cannot pull with rebase')
+
+                if (isRebaseError) {
+                    console.warn(`[vault] Pull with rebase failed, attempting recovery: ${result.error}`)
+
+                    // Try aborting any rebase state and resetting
+                    await git.rebaseAbort(this.config.localPath)
+                    await git.resetHard(this.config.localPath)
+
+                    // Retry the pull
+                    const retryResult = await git.pull(this.config.localPath, { rebase: true })
+                    if (retryResult.success) {
+                        console.log('[vault] Successfully recovered and pulled after rebase error')
+                        return { success: true }
+                    }
+
+                    console.warn(`[vault] Pull retry also failed: ${retryResult.error}`)
+                    return { success: false, error: retryResult.error }
+                }
+
+                console.warn(`[vault] Pull failed: ${result.error}`)
+                return { success: false, error: result.error }
+            }
+            return { success: true }
+        } finally {
+            this.pullMutex.release()
         }
-        return { success: true }
     }
 
     /**
