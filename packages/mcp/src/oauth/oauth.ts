@@ -71,6 +71,20 @@ export function isOAuthEnabled(): boolean {
 }
 
 /**
+ * Check if static bearer token auth is enabled
+ */
+export function isBearerTokenEnabled(): boolean {
+    return Boolean(process.env.MCP_AUTH_TOKEN)
+}
+
+/**
+ * Get the static bearer token from environment
+ */
+export function getBearerToken(): string | null {
+    return process.env.MCP_AUTH_TOKEN || null
+}
+
+/**
  * Clear all tokens (useful for testing)
  */
 export function clearAllTokens(): void {
@@ -274,6 +288,7 @@ export function generateAccessToken(clientId: string): string {
 
 /**
  * Validate an access token
+ * Checks static bearer token first (MCP_AUTH_TOKEN), then OAuth-issued tokens
  */
 export function validateAccessToken(token: string): boolean {
     if (!token) return false
@@ -283,6 +298,13 @@ export function validateAccessToken(token: string): boolean {
 
     if (!actualToken) return false
 
+    // Check static bearer token first (for Claude Code)
+    const staticToken = getBearerToken()
+    if (staticToken && timingSafeCompare(actualToken, staticToken)) {
+        return true
+    }
+
+    // Fall back to OAuth-issued tokens
     const data = accessTokens.get(actualToken)
 
     if (!data) {
