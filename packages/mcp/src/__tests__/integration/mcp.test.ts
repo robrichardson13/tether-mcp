@@ -105,7 +105,8 @@ describe('MCP Tool Behavior - write_file', () => {
         })
 
         expect(result.success).toBe(true)
-        expect(result.sha).toBeDefined()
+        // Response should NOT include storage-specific details like sha
+        expect(result).not.toHaveProperty('sha')
     })
 })
 

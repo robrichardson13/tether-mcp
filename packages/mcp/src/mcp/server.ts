@@ -77,7 +77,7 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
         'write_file',
         {
             description:
-                'Create a new file or completely overwrite an existing file in the vault. Changes are committed and pushed to GitHub.',
+                'Create a new file or completely overwrite an existing file in the vault. Changes are persisted and synchronized.',
             inputSchema: {
                 file_path: z.string().describe('Path relative to vault root'),
                 content: z.string().describe('Complete file content to write'),
@@ -93,7 +93,7 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
         },
         async (args: { file_path: string; content: string }) => {
             try {
-                const result = await writeFileToVault(vaultManager, {
+                await writeFileToVault(vaultManager, {
                     file_path: args.file_path,
                     content: args.content,
                 })
@@ -102,7 +102,7 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
                     content: [
                         {
                             type: 'text' as const,
-                            text: `File written successfully. Commit SHA: ${result.sha}`,
+                            text: 'File written successfully.',
                         },
                     ],
                 }
@@ -125,7 +125,7 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
         'edit_file',
         {
             description:
-                'Perform surgical string replacement within a file. The old_string must be unique unless replace_all is true. Changes are committed and pushed to GitHub.',
+                'Perform surgical string replacement within a file. The old_string must be unique unless replace_all is true. Changes are persisted and synchronized.',
             inputSchema: {
                 file_path: z.string().describe('Path relative to vault root'),
                 old_string: z.string().describe('Exact text to find and replace'),
@@ -157,7 +157,7 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
                     content: [
                         {
                             type: 'text' as const,
-                            text: `Made ${result.replacements} replacement(s). Commit SHA: ${result.sha}`,
+                            text: `Made ${result.replacements} replacement(s).`,
                         },
                     ],
                 }
@@ -179,7 +179,7 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
     server.registerTool(
         'delete_file',
         {
-            description: 'Delete a file from the vault. Changes are committed and pushed to GitHub.',
+            description: 'Delete a file from the vault. Changes are persisted and synchronized.',
             inputSchema: {
                 file_path: z.string().describe('Path relative to vault root'),
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -194,7 +194,7 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
         },
         async (args: { file_path: string }) => {
             try {
-                const result = await deleteFileFromVault(vaultManager, {
+                await deleteFileFromVault(vaultManager, {
                     file_path: args.file_path,
                 })
 
@@ -202,7 +202,7 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
                     content: [
                         {
                             type: 'text' as const,
-                            text: `File deleted successfully. Commit SHA: ${result.sha}`,
+                            text: 'File deleted successfully.',
                         },
                     ],
                 }

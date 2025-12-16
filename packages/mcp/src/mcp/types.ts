@@ -23,7 +23,6 @@ export interface WriteFileInput {
 
 export interface WriteFileOutput {
     success: boolean
-    sha: string
 }
 
 // Edit file types
@@ -37,7 +36,6 @@ export interface EditFileInput {
 export interface EditFileOutput {
     success: boolean
     replacements: number
-    sha: string
 }
 
 // List directory types
@@ -81,7 +79,6 @@ export interface DeleteFileInput {
 
 export interface DeleteFileOutput {
     success: boolean
-    sha: string
 }
 
 // Grep types

@@ -33,15 +33,14 @@ export async function deleteFileFromVault(
     // Delete the file
     await unlink(absolutePath)
 
-    // Commit and push
+    // Persist changes via storage provider
     const result = await vaultManager.commitAndPush(file_path, `Delete ${file_path} via Tether`)
 
     if (!result.success) {
-        throw new Error(result.error || 'Failed to commit and push')
+        throw new Error(result.error || 'Failed to persist changes')
     }
 
     return {
         success: true,
-        sha: result.sha,
     }
 }

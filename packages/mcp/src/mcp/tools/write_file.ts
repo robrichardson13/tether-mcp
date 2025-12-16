@@ -21,15 +21,14 @@ export async function writeFileToVault(vaultManager: VaultManager, input: WriteF
     // Write the file
     await writeFile(absolutePath, content, 'utf-8')
 
-    // Commit and push
+    // Persist changes via storage provider
     const result = await vaultManager.commitAndPush(file_path, `Update ${file_path} via Tether`)
 
     if (!result.success) {
-        throw new Error(result.error || 'Failed to commit and push')
+        throw new Error(result.error || 'Failed to persist changes')
     }
 
     return {
         success: true,
-        sha: result.sha,
     }
 }

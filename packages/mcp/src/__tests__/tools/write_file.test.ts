@@ -28,7 +28,8 @@ describe('writeFileToVault', () => {
         })
 
         expect(result.success).toBe(true)
-        expect(result.sha).toBe('abc123def456')
+        // Response should NOT include storage-specific details like sha
+        expect(result).not.toHaveProperty('sha')
 
         // Verify file was created
         const content = await readFile(join(vault.path, 'new-file.md'), 'utf-8')

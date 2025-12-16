@@ -510,7 +510,7 @@ describe('Edge Cases - Git Operations Failure', () => {
                 file_path: 'noerror.md',
                 content: 'new content',
             }),
-        ).rejects.toThrow('Failed to commit and push')
+        ).rejects.toThrow('Failed to persist changes')
     })
 
     it('should handle commit success with empty sha', async () => {
@@ -529,7 +529,8 @@ describe('Edge Cases - Git Operations Failure', () => {
         })
 
         expect(result.success).toBe(true)
-        expect(result.sha).toBe('')
+        // Response should NOT include storage-specific details
+        expect(result).not.toHaveProperty('sha')
     })
 })
 
