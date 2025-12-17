@@ -95,6 +95,28 @@ export interface DeleteFileOutput {
     success: boolean
 }
 
+// Move file types
+export interface MoveFileInput {
+    source_path: string
+    destination_path: string
+}
+
+export interface MoveFileOutput {
+    success: boolean
+    source_path: string
+    destination_path: string
+}
+
+// Create directory types
+export interface CreateDirectoryInput {
+    path: string
+}
+
+export interface CreateDirectoryOutput {
+    success: boolean
+    path: string
+}
+
 // Grep types
 export type GrepOutputMode = 'content' | 'files_with_matches' | 'count'
 
