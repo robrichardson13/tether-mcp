@@ -13,6 +13,8 @@ import {
     listDirectoryInVault,
     globInVault,
     grepInVault,
+    moveFileInVault,
+    createDirectoryInVault,
 } from './tools/index.js'
 
 export function createMcpServer(vaultManager: VaultManager): McpServer {
@@ -259,9 +261,9 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
 
                 const formatted = result.entries
                     .map(entry => {
-                        const icon = entry.type === 'directory' ? '📁' : '📄'
+                        const typeIndicator = entry.type === 'directory' ? '[dir]' : '[file]'
                         const size = entry.size !== undefined ? ` (${entry.size} bytes)` : ''
-                        return `${icon} ${entry.path}${size}`
+                        return `${typeIndicator} ${entry.path}${size}`
                     })
                     .join('\n')
 
@@ -496,6 +498,100 @@ export function createMcpServer(vaultManager: VaultManager): McpServer {
                         {
                             type: 'text' as const,
                             text: (formatted || '(no matches)') + truncatedNote + `\n\n${metadataLine}`,
+                        },
+                    ],
+                }
+            } catch (error) {
+                return {
+                    isError: true,
+                    content: [
+                        {
+                            type: 'text' as const,
+                            text: (error as Error).message,
+                        },
+                    ],
+                }
+            }
+        },
+    )
+
+    // move_file tool
+    server.registerTool(
+        'move_file',
+        {
+            description:
+                'Move or rename a file within the vault. Fails if destination exists or destination directory does not exist.',
+            inputSchema: {
+                source_path: z.string().describe('Current path relative to vault root'),
+                destination_path: z.string().describe('New path relative to vault root'),
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            } as any,
+            annotations: {
+                title: 'Move File',
+                readOnlyHint: false,
+                destructiveHint: true,
+                idempotentHint: false,
+                openWorldHint: true,
+            },
+        },
+        async (args: { source_path: string; destination_path: string }) => {
+            try {
+                const result = await moveFileInVault(vaultManager, {
+                    source_path: args.source_path,
+                    destination_path: args.destination_path,
+                })
+
+                return {
+                    content: [
+                        {
+                            type: 'text' as const,
+                            text: `File moved from ${result.source_path} to ${result.destination_path}`,
+                        },
+                    ],
+                }
+            } catch (error) {
+                return {
+                    isError: true,
+                    content: [
+                        {
+                            type: 'text' as const,
+                            text: (error as Error).message,
+                        },
+                    ],
+                }
+            }
+        },
+    )
+
+    // create_directory tool
+    server.registerTool(
+        'create_directory',
+        {
+            description:
+                'Create a new directory in the vault. Creates parent directories if needed (like mkdir -p). Succeeds silently if directory already exists.',
+            inputSchema: {
+                path: z.string().describe('Directory path relative to vault root'),
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            } as any,
+            annotations: {
+                title: 'Create Directory',
+                readOnlyHint: false,
+                destructiveHint: false,
+                idempotentHint: true,
+                openWorldHint: true,
+            },
+        },
+        async (args: { path: string }) => {
+            try {
+                const result = await createDirectoryInVault(vaultManager, {
+                    path: args.path,
+                })
+
+                return {
+                    content: [
+                        {
+                            type: 'text' as const,
+                            text: `Directory created: ${result.path}`,
                         },
                     ],
                 }
