@@ -20,3 +20,4 @@ export {
 
 export { createOAuthRoutes } from './routes'
 export { oauthMiddleware } from './middleware'
+export { registerOAuthWellKnownEndpoints } from './well-known'

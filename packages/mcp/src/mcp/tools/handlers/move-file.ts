@@ -1,0 +1,53 @@
+/**
+ * move_file tool handler
+ */
+
+import { z } from 'zod/v4'
+import { moveFileInVault } from '../move_file.js'
+import type { ToolDefinition } from './types.js'
+
+interface MoveFileArgs {
+    source_path: string
+    destination_path: string
+}
+
+export const moveFileTool: ToolDefinition<MoveFileArgs> = {
+    name: 'move_file',
+    config: {
+        description:
+            'Move or rename a file within the vault. Fails if destination exists or destination directory does not exist.',
+        inputSchema: {
+            source_path: z.string().describe('Current path relative to vault root'),
+            destination_path: z.string().describe('New path relative to vault root'),
+        },
+        annotations: {
+            title: 'Move File',
+            readOnlyHint: false,
+            destructiveHint: true,
+            idempotentHint: false,
+            openWorldHint: true,
+        },
+    },
+    handler: vaultManager => async args => {
+        try {
+            const result = await moveFileInVault(vaultManager, {
+                source_path: args.source_path,
+                destination_path: args.destination_path,
+            })
+
+            return {
+                content: [
+                    {
+                        type: 'text' as const,
+                        text: `File moved from ${result.source_path} to ${result.destination_path}`,
+                    },
+                ],
+            }
+        } catch (error) {
+            return {
+                isError: true,
+                content: [{ type: 'text' as const, text: (error as Error).message }],
+            }
+        }
+    },
+}
