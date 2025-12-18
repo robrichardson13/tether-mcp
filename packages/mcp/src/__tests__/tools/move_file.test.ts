@@ -164,7 +164,7 @@ describe('moveFileInVault', () => {
     it('should handle git commit failure', async () => {
         const failingManager = {
             path: vault.path,
-            commitAndPush: async () => ({
+            commitMoveAndPush: async () => ({
                 success: false,
                 sha: '',
                 error: 'Git push failed',
@@ -180,6 +180,46 @@ describe('moveFileInVault', () => {
                 destination_path: 'git-fail-dest/moved.md',
             }),
         ).rejects.toThrow('Git push failed')
+    })
+
+    describe('git staging behavior', () => {
+        it('should stage both source deletion and destination addition', async () => {
+            // Track what paths are staged
+            const stagedPaths: string[] = []
+
+            const trackingManager = {
+                path: vault.path,
+                commitAndPush: async (filePath: string, _message: string) => {
+                    stagedPaths.push(filePath)
+                    return {
+                        success: true,
+                        sha: 'abc123',
+                        error: undefined,
+                    }
+                },
+                // Add the new method that should be called for moves
+                commitMoveAndPush: async (sourcePath: string, destPath: string, _message: string) => {
+                    stagedPaths.push(sourcePath, destPath)
+                    return {
+                        success: true,
+                        sha: 'abc123',
+                        error: undefined,
+                    }
+                },
+            }
+
+            await createTestFile(vault.path, 'stage-test-source.md', 'Content to move')
+            await createTestFile(vault.path, 'stage-test-dest/.gitkeep', '')
+
+            await moveFileInVault(trackingManager as any, {
+                source_path: 'stage-test-source.md',
+                destination_path: 'stage-test-dest/moved.md',
+            })
+
+            // Both source (for deletion) and destination (for addition) should be staged
+            expect(stagedPaths).toContain('stage-test-source.md')
+            expect(stagedPaths).toContain('stage-test-dest/moved.md')
+        })
     })
 
     describe('symlink security', () => {
