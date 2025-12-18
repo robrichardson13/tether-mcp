@@ -61,7 +61,8 @@ export async function moveFileInVault(vaultManager: VaultManager, input: MoveFil
     await rename(absoluteSourcePath, absoluteDestPath)
 
     // Persist changes via storage provider (commit both the deletion and addition)
-    const result = await vaultManager.commitAndPush(
+    const result = await vaultManager.commitMoveAndPush(
+        source_path,
         destination_path,
         `Move ${source_path} to ${destination_path} via Tether`,
     )

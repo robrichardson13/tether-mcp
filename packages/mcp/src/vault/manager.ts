@@ -279,6 +279,59 @@ export class VaultManager implements StorageProvider {
     }
 
     /**
+     * Commit and push a file move operation
+     * Stages both source (deletion) and destination (addition) in a single commit
+     * Uses mutex to prevent concurrent write interleaving
+     */
+    async commitMoveAndPush(sourcePath: string, destPath: string, message: string): Promise<CommitResult> {
+        // Acquire mutex to prevent concurrent writes from interleaving
+        await this.writeMutex.acquire()
+
+        try {
+            // Stage the source file (deletion)
+            const addSourceResult = await git.add(this.config.localPath, sourcePath)
+            if (!addSourceResult.success) {
+                return {
+                    success: false,
+                    sha: '',
+                    error: `Failed to stage source file deletion: ${addSourceResult.error}`,
+                }
+            }
+
+            // Stage the destination file (addition)
+            const addDestResult = await git.add(this.config.localPath, destPath)
+            if (!addDestResult.success) {
+                return {
+                    success: false,
+                    sha: '',
+                    error: `Failed to stage destination file: ${addDestResult.error}`,
+                }
+            }
+
+            // Commit
+            const commitResult = await git.commit(this.config.localPath, message)
+            if (!commitResult.success) {
+                return commitResult
+            }
+
+            // Push
+            const pushResult = await git.push(this.config.localPath)
+            if (!pushResult.success) {
+                return {
+                    success: false,
+                    sha: commitResult.sha,
+                    error: `Committed but failed to push: ${pushResult.error}`,
+                }
+            }
+
+            return commitResult
+        } finally {
+            // Always release mutex
+            this.writeMutex.release()
+        }
+    }
+
+    /**
      * Sync on session connect - pull latest changes
      */
     async onSessionConnect(): Promise<void> {
