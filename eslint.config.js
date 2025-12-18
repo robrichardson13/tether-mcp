@@ -27,13 +27,58 @@ export default tseslint.config(
                     varsIgnorePattern: '^_',
                 },
             ],
+            // Default max file length for source files
+            'max-lines': [
+                'warn',
+                {
+                    max: 300,
+                    skipBlankLines: true,
+                    skipComments: true,
+                },
+            ],
         },
     },
     {
-        // Allow explicit any in test files (common for mocking)
+        // Index/barrel files should be short
+        files: ['**/index.ts', '**/index.js'],
+        rules: {
+            'max-lines': [
+                'warn',
+                {
+                    max: 100,
+                    skipBlankLines: true,
+                    skipComments: true,
+                },
+            ],
+        },
+    },
+    {
+        // Config files can be shorter
+        files: ['*.config.ts', '*.config.js', '**/config/*.ts', '**/config/*.js'],
+        rules: {
+            'max-lines': [
+                'warn',
+                {
+                    max: 150,
+                    skipBlankLines: true,
+                    skipComments: true,
+                },
+            ],
+        },
+    },
+    {
+        // Test files: allow explicit any (common for mocking) and longer files
         files: ['**/__tests__/**/*.ts', '**/*.test.ts', '**/*.spec.ts'],
         rules: {
             '@typescript-eslint/no-explicit-any': 'off',
+            'max-lines': [
+                'warn',
+                {
+                    max: 500,
+                    skipBlankLines: true,
+                    skipComments: true,
+                },
+            ],
         },
     },
     {
