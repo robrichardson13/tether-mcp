@@ -1,4 +1,18 @@
 import { randomBytes, timingSafeEqual, createHash } from 'crypto'
+import {
+    initJwtConfig,
+    setJwtConfig,
+    generateAccessTokenJwt,
+    generateRefreshTokenJwt,
+    validateAccessTokenJwt,
+    validateRefreshTokenJwt,
+    getAccessTokenExpirySeconds,
+    getRefreshTokenExpirySeconds,
+    type JwtConfig,
+} from './jwt'
+
+// Re-export JwtConfig type for use in tests
+export type { JwtConfig } from './jwt'
 
 export interface OAuthConfig {
     clientId: string
@@ -22,14 +36,9 @@ interface AuthCodeData {
     codeChallengeMethod?: string
 }
 
-interface AccessTokenData {
-    clientId: string
-    createdAt: number
-}
-
-// In-memory storage (sufficient for single-instance MVP)
+// In-memory storage for auth codes (short-lived, one-time use)
+// Access/refresh tokens are now JWTs and don't need storage
 const authCodes = new Map<string, AuthCodeData>()
-const accessTokens = new Map<string, AccessTokenData>()
 const registeredClients = new Map<string, RegisteredClient>()
 
 // Configuration
@@ -37,13 +46,35 @@ let config: OAuthConfig | null = null
 
 // Expiration times
 const AUTH_CODE_EXPIRY_MS = 10 * 60 * 1000 // 10 minutes
-const ACCESS_TOKEN_EXPIRY_MS = 24 * 60 * 60 * 1000 // 24 hours
+// Access/refresh token expiry is configured in JWT config
 
 /**
  * Set OAuth configuration
  */
 export function setOAuthConfig(newConfig: OAuthConfig): void {
     config = newConfig
+}
+
+/**
+ * Set JWT configuration (for testing)
+ */
+export function setOAuthJwtConfig(jwtCfg: JwtConfig): void {
+    setJwtConfig(jwtCfg)
+}
+
+/**
+ * Initialize OAuth from environment variables
+ * This sets up both OAuth config and JWT config
+ */
+export function initOAuth(): void {
+    // Initialize OAuth config
+    const oauthConfig = getOAuthConfigFromEnv()
+    setOAuthConfig(oauthConfig)
+
+    // Initialize JWT config
+    initJwtConfig()
+
+    console.log('[oauth] initialized with JWT support')
 }
 
 /**
@@ -85,11 +116,11 @@ export function getBearerToken(): string | null {
 }
 
 /**
- * Clear all tokens (useful for testing)
+ * Clear all in-memory data (useful for testing)
+ * Note: JWT tokens cannot be invalidated without rotating the secret
  */
 export function clearAllTokens(): void {
     authCodes.clear()
-    accessTokens.clear()
     registeredClients.clear()
 }
 
@@ -273,22 +304,41 @@ export function validateAuthCode(code: string, clientId: string, redirectUri: st
 }
 
 /**
- * Generate an access token
+ * Token response structure
+ */
+export interface TokenResponse {
+    accessToken: string
+    refreshToken: string
+    expiresIn: number
+    refreshExpiresIn: number
+}
+
+/**
+ * Generate access and refresh tokens
+ */
+export function generateTokens(clientId: string): TokenResponse {
+    const accessToken = generateAccessTokenJwt(clientId)
+    const refreshToken = generateRefreshTokenJwt(clientId)
+
+    return {
+        accessToken,
+        refreshToken,
+        expiresIn: getAccessTokenExpirySeconds(),
+        refreshExpiresIn: getRefreshTokenExpirySeconds(),
+    }
+}
+
+/**
+ * Generate an access token (legacy function for compatibility)
+ * @deprecated Use generateTokens() instead to get both access and refresh tokens
  */
 export function generateAccessToken(clientId: string): string {
-    const token = randomBytes(48).toString('hex')
-
-    accessTokens.set(token, {
-        clientId,
-        createdAt: Date.now(),
-    })
-
-    return token
+    return generateAccessTokenJwt(clientId)
 }
 
 /**
  * Validate an access token
- * Checks static bearer token first (MCP_AUTH_TOKEN), then OAuth-issued tokens
+ * Checks static bearer token first (MCP_AUTH_TOKEN), then JWT tokens
  */
 export function validateAccessToken(token: string): boolean {
     if (!token) return false
@@ -304,25 +354,30 @@ export function validateAccessToken(token: string): boolean {
         return true
     }
 
-    // Fall back to OAuth-issued tokens
-    const data = accessTokens.get(actualToken)
+    // Validate JWT access token
+    const clientId = validateAccessTokenJwt(actualToken)
+    return clientId !== null
+}
 
-    if (!data) {
-        return false
-    }
-
-    // Check expiration
-    if (Date.now() - data.createdAt > ACCESS_TOKEN_EXPIRY_MS) {
-        accessTokens.delete(actualToken)
-        return false
-    }
-
-    return true
+/**
+ * Validate a refresh token and return the client ID
+ * Returns null if invalid
+ */
+export function validateRefreshToken(token: string): string | null {
+    if (!token) return null
+    return validateRefreshTokenJwt(token)
 }
 
 /**
  * Get the expiration time in seconds for access tokens
  */
 export function getAccessTokenExpiresIn(): number {
-    return ACCESS_TOKEN_EXPIRY_MS / 1000
+    return getAccessTokenExpirySeconds()
+}
+
+/**
+ * Get the expiration time in seconds for refresh tokens
+ */
+export function getRefreshTokenExpiresIn(): number {
+    return getRefreshTokenExpirySeconds()
 }

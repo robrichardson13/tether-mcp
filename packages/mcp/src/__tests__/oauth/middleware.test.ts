@@ -1,16 +1,29 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test'
 import { Hono } from 'hono'
 import { oauthMiddleware } from '../../oauth/middleware'
-import { setOAuthConfig, clearAllTokens, generateAccessToken } from '../../oauth/oauth'
+import {
+    setOAuthConfig,
+    setOAuthJwtConfig,
+    clearAllTokens,
+    generateAccessToken,
+    type JwtConfig,
+} from '../../oauth/oauth'
 
 describe('OAuth Middleware', () => {
     let app: Hono
+
+    const testJwtConfig: JwtConfig = {
+        secret: 'test-secret-key-that-is-at-least-32-chars-long',
+        accessTokenExpiryMs: 15 * 60 * 1000, // 15 minutes
+        refreshTokenExpiryMs: 30 * 24 * 60 * 60 * 1000, // 30 days
+    }
 
     beforeEach(() => {
         setOAuthConfig({
             clientId: 'test-client-id',
             clientSecret: 'test-client-secret',
         })
+        setOAuthJwtConfig(testJwtConfig)
         clearAllTokens()
         app = new Hono()
         app.use('/protected/*', oauthMiddleware())
