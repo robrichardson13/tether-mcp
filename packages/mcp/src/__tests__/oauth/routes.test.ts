@@ -221,6 +221,39 @@ describe('OAuth Routes', () => {
             expect(body.error).toBe('invalid_request')
         })
 
+        it('should reject access token used as refresh_token', async () => {
+            // First get tokens
+            const initialRes = await app.request('/oauth/token', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                },
+                body: new URLSearchParams({
+                    grant_type: 'client_credentials',
+                    client_id: 'test-client-id',
+                    client_secret: 'test-client-secret',
+                }).toString(),
+            })
+            const initialBody = (await initialRes.json()) as OAuthTokenResponse
+            const accessToken = initialBody.access_token
+
+            // Try to use access token as refresh token (should fail)
+            const res = await app.request('/oauth/token', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/x-www-form-urlencoded',
+                },
+                body: new URLSearchParams({
+                    grant_type: 'refresh_token',
+                    refresh_token: accessToken, // Wrong! Using access token here
+                }).toString(),
+            })
+
+            expect(res.status).toBe(400)
+            const body = (await res.json()) as OAuthErrorResponse
+            expect(body.error).toBe('invalid_grant')
+        })
+
         it('should reject invalid client_secret', async () => {
             const res = await app.request('/oauth/token', {
                 method: 'POST',

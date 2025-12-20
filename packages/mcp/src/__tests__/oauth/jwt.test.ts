@@ -3,6 +3,7 @@ import {
     createJwt,
     verifyJwt,
     setJwtConfig,
+    initJwtConfig,
     generateAccessTokenJwt,
     generateRefreshTokenJwt,
     validateAccessTokenJwt,
@@ -201,6 +202,48 @@ describe('JWT Module', () => {
 
         it('should return correct refresh token expiry in seconds', () => {
             expect(getRefreshTokenExpirySeconds()).toBe(2592000) // 30 days
+        })
+    })
+
+    describe('initJwtConfig from environment', () => {
+        it('should throw error if OAUTH_JWT_SECRET is not set', () => {
+            const originalSecret = process.env.OAUTH_JWT_SECRET
+            delete process.env.OAUTH_JWT_SECRET
+
+            expect(() => initJwtConfig()).toThrow('OAUTH_JWT_SECRET environment variable is required')
+
+            // Restore
+            if (originalSecret) {
+                process.env.OAUTH_JWT_SECRET = originalSecret
+            }
+        })
+
+        it('should throw error if OAUTH_JWT_SECRET is too short', () => {
+            const originalSecret = process.env.OAUTH_JWT_SECRET
+            process.env.OAUTH_JWT_SECRET = 'short' // Less than 32 chars
+
+            expect(() => initJwtConfig()).toThrow('OAUTH_JWT_SECRET must be at least 32 characters long')
+
+            // Restore
+            if (originalSecret) {
+                process.env.OAUTH_JWT_SECRET = originalSecret
+            } else {
+                delete process.env.OAUTH_JWT_SECRET
+            }
+        })
+
+        it('should succeed with valid OAUTH_JWT_SECRET', () => {
+            const originalSecret = process.env.OAUTH_JWT_SECRET
+            process.env.OAUTH_JWT_SECRET = 'valid-secret-that-is-at-least-32-characters-long'
+
+            expect(() => initJwtConfig()).not.toThrow()
+
+            // Restore
+            if (originalSecret) {
+                process.env.OAUTH_JWT_SECRET = originalSecret
+            } else {
+                delete process.env.OAUTH_JWT_SECRET
+            }
         })
     })
 })

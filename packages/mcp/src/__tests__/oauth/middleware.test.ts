@@ -6,6 +6,7 @@ import {
     setOAuthJwtConfig,
     clearAllTokens,
     generateAccessToken,
+    generateTokens,
     type JwtConfig,
 } from '../../oauth/oauth'
 
@@ -115,6 +116,67 @@ describe('OAuth Middleware', () => {
 
             // OPTIONS should pass through without auth
             expect(res.status).toBe(200)
+        })
+    })
+
+    describe('Static bearer token (MCP_AUTH_TOKEN)', () => {
+        it('should allow access with static bearer token', async () => {
+            // Set up static bearer token via env
+            const originalToken = process.env.MCP_AUTH_TOKEN
+            process.env.MCP_AUTH_TOKEN = 'static-test-token-for-claude-code'
+
+            const res = await app.request('/protected/resource', {
+                headers: {
+                    Authorization: 'Bearer static-test-token-for-claude-code',
+                },
+            })
+
+            expect(res.status).toBe(200)
+            const body = (await res.json()) as { message: string }
+            expect(body.message).toBe('success')
+
+            // Restore original value
+            if (originalToken) {
+                process.env.MCP_AUTH_TOKEN = originalToken
+            } else {
+                delete process.env.MCP_AUTH_TOKEN
+            }
+        })
+
+        it('should reject wrong static token', async () => {
+            const originalToken = process.env.MCP_AUTH_TOKEN
+            process.env.MCP_AUTH_TOKEN = 'correct-static-token'
+
+            const res = await app.request('/protected/resource', {
+                headers: {
+                    Authorization: 'Bearer wrong-static-token',
+                },
+            })
+
+            expect(res.status).toBe(401)
+
+            if (originalToken) {
+                process.env.MCP_AUTH_TOKEN = originalToken
+            } else {
+                delete process.env.MCP_AUTH_TOKEN
+            }
+        })
+    })
+
+    describe('Token type enforcement', () => {
+        it('should reject refresh token used as access token', async () => {
+            const tokens = generateTokens('test-client-id')
+
+            // Try to use refresh token as Bearer token (should fail)
+            const res = await app.request('/protected/resource', {
+                headers: {
+                    Authorization: `Bearer ${tokens.refreshToken}`,
+                },
+            })
+
+            expect(res.status).toBe(401)
+            const body = (await res.json()) as { error: string }
+            expect(body.error).toBe('invalid_token')
         })
     })
 })

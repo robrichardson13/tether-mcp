@@ -258,4 +258,51 @@ describe('OAuth Module', () => {
             dateSpy.mockRestore()
         })
     })
+
+    describe('JWT stateless validation (survives restart)', () => {
+        it('should validate tokens even after clearing in-memory state', () => {
+            // Generate tokens
+            const tokens = generateTokens('test-client-id')
+
+            // Verify they work initially
+            expect(validateAccessToken(tokens.accessToken)).toBe(true)
+            expect(validateRefreshToken(tokens.refreshToken)).toBe('test-client-id')
+
+            // Clear all in-memory state (simulates server restart)
+            clearAllTokens()
+
+            // Tokens should STILL be valid because they're JWTs (stateless)
+            // This is the key feature - tokens survive restarts!
+            expect(validateAccessToken(tokens.accessToken)).toBe(true)
+            expect(validateRefreshToken(tokens.refreshToken)).toBe('test-client-id')
+        })
+
+        it('should validate tokens with different JWT config after restart', () => {
+            // Generate tokens with original config
+            const tokens = generateTokens('test-client-id')
+
+            // Simulate restart by clearing and re-setting the SAME secret
+            clearAllTokens()
+            setOAuthJwtConfig(testJwtConfig) // Same secret
+
+            // Tokens should still work
+            expect(validateAccessToken(tokens.accessToken)).toBe(true)
+            expect(validateRefreshToken(tokens.refreshToken)).toBe('test-client-id')
+        })
+
+        it('should reject tokens if JWT secret changes (secret rotation)', () => {
+            // Generate tokens with original secret
+            const tokens = generateTokens('test-client-id')
+
+            // Change the secret (simulates secret rotation)
+            setOAuthJwtConfig({
+                ...testJwtConfig,
+                secret: 'completely-different-secret-at-least-32-chars',
+            })
+
+            // Tokens should now be INVALID (signature won't match)
+            expect(validateAccessToken(tokens.accessToken)).toBe(false)
+            expect(validateRefreshToken(tokens.refreshToken)).toBeNull()
+        })
+    })
 })
