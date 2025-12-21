@@ -11,8 +11,7 @@ import { createMcpServer } from './mcp/index.js'
 import {
     createOAuthRoutes,
     oauthMiddleware,
-    setOAuthConfig,
-    getOAuthConfigFromEnv,
+    initOAuth,
     isOAuthEnabled,
     isBearerTokenEnabled,
     registerOAuthWellKnownEndpoints,
@@ -28,8 +27,8 @@ const oauthEnabled = isOAuthEnabled()
 const bearerTokenEnabled = isBearerTokenEnabled()
 
 if (oauthEnabled) {
-    setOAuthConfig(getOAuthConfigFromEnv())
-    console.log('[auth] OAuth authentication enabled')
+    initOAuth()
+    console.log('[auth] OAuth authentication enabled with JWT refresh tokens')
     app.route('/oauth', createOAuthRoutes())
     registerOAuthWellKnownEndpoints(app)
 }

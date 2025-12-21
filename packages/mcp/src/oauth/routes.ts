@@ -3,8 +3,9 @@ import {
     generateAuthCode,
     validateAuthCode,
     validateClientCredentials,
-    generateAccessToken,
-    getAccessTokenExpiresIn,
+    validateClientId,
+    generateTokens,
+    validateRefreshToken,
     // registerClient, // TODO: Enable when DCR is needed
 } from './oauth'
 
@@ -110,14 +111,16 @@ export function createOAuthRoutes(): Hono {
      * Supports grant types:
      * - authorization_code: Exchange auth code for access token
      * - client_credentials: Direct token request with client credentials
+     * - refresh_token: Exchange refresh token for new access token
      *
      * Body params (form-urlencoded or JSON):
-     * - grant_type: "authorization_code" or "client_credentials"
+     * - grant_type: "authorization_code", "client_credentials", or "refresh_token"
      * - client_id: The client identifier
      * - client_secret: The client secret
      * - code: The authorization code (for authorization_code grant)
      * - redirect_uri: Must match the original redirect_uri (for authorization_code grant)
      * - code_verifier: PKCE code verifier (for authorization_code grant with PKCE)
+     * - refresh_token: The refresh token (for refresh_token grant)
      */
     oauth.post('/token', async c => {
         let params: Record<string, string>
@@ -132,7 +135,7 @@ export function createOAuthRoutes(): Hono {
             params = Object.fromEntries(new URLSearchParams(text))
         }
 
-        const { grant_type, client_id, client_secret, code, redirect_uri, code_verifier } = params
+        const { grant_type, client_id, client_secret, code, redirect_uri, code_verifier, refresh_token } = params
 
         console.log('[oauth] /token request:', {
             grant_type,
@@ -141,21 +144,76 @@ export function createOAuthRoutes(): Hono {
             hasCode: !!code,
             redirect_uri,
             hasCodeVerifier: !!code_verifier,
+            hasRefreshToken: !!refresh_token,
         })
 
         // Validate grant type
-        if (grant_type !== 'authorization_code' && grant_type !== 'client_credentials') {
+        if (
+            grant_type !== 'authorization_code' &&
+            grant_type !== 'client_credentials' &&
+            grant_type !== 'refresh_token'
+        ) {
             console.log('[oauth] /token: unsupported grant_type:', grant_type)
             return c.json(
                 {
                     error: 'unsupported_grant_type',
-                    error_description: 'Only authorization_code and client_credentials grants are supported',
+                    error_description: 'Supported grant types: authorization_code, client_credentials, refresh_token',
                 },
                 400,
             )
         }
 
-        // Validate client credentials
+        // Handle refresh_token grant
+        if (grant_type === 'refresh_token') {
+            if (!refresh_token) {
+                console.log('[oauth] /token: missing refresh_token')
+                return c.json(
+                    {
+                        error: 'invalid_request',
+                        error_description: 'Missing required parameter: refresh_token',
+                    },
+                    400,
+                )
+            }
+
+            // Validate refresh token and get client ID
+            const tokenClientId = validateRefreshToken(refresh_token)
+            if (!tokenClientId) {
+                console.log('[oauth] /token: invalid refresh token')
+                return c.json(
+                    {
+                        error: 'invalid_grant',
+                        error_description: 'Invalid or expired refresh token',
+                    },
+                    400,
+                )
+            }
+
+            // Verify client_id matches (if provided) for security
+            if (client_id && !validateClientId(client_id)) {
+                console.log('[oauth] /token: invalid client_id for refresh')
+                return c.json(
+                    {
+                        error: 'invalid_client',
+                        error_description: 'Invalid client_id',
+                    },
+                    401,
+                )
+            }
+
+            // Generate new tokens
+            const tokens = generateTokens(tokenClientId)
+
+            console.log('[oauth] /token: refreshed tokens for client:', tokenClientId)
+            return c.json({
+                access_token: tokens.accessToken,
+                refresh_token: tokens.refreshToken,
+                token_type: 'Bearer',
+                expires_in: tokens.expiresIn,
+            })
+        }
+
+        // For authorization_code and client_credentials, validate client credentials
         if (!validateClientCredentials(client_id, client_secret)) {
             console.log('[oauth] /token: invalid client credentials')
             return c.json(
@@ -192,14 +250,15 @@ export function createOAuthRoutes(): Hono {
             }
         }
 
-        // Generate access token
-        const accessToken = generateAccessToken(client_id)
+        // Generate tokens (both access and refresh)
+        const tokens = generateTokens(client_id)
 
-        console.log('[oauth] /token: issued access token')
+        console.log('[oauth] /token: issued tokens')
         return c.json({
-            access_token: accessToken,
+            access_token: tokens.accessToken,
+            refresh_token: tokens.refreshToken,
             token_type: 'Bearer',
-            expires_in: getAccessTokenExpiresIn(),
+            expires_in: tokens.expiresIn,
         })
     })
 
