@@ -117,6 +117,31 @@ describe('git operations', () => {
         })
     })
 
+    describe('configureUser', () => {
+        it('should configure user email and name', async () => {
+            const result = await git.configureUser(repoDir, 'custom@example.com', 'Custom User')
+            expect(result.success).toBe(true)
+
+            // Verify configuration was set
+            const emailResult = await $`git -C ${repoDir} config user.email`.quiet().text()
+            expect(emailResult.trim()).toBe('custom@example.com')
+
+            const nameResult = await $`git -C ${repoDir} config user.name`.quiet().text()
+            expect(nameResult.trim()).toBe('Custom User')
+        })
+
+        it('should use default values when not provided', async () => {
+            const result = await git.configureUser(repoDir)
+            expect(result.success).toBe(true)
+
+            const emailResult = await $`git -C ${repoDir} config user.email`.quiet().text()
+            expect(emailResult.trim()).toBe('tether@localhost')
+
+            const nameResult = await $`git -C ${repoDir} config user.name`.quiet().text()
+            expect(nameResult.trim()).toBe('Tether MCP')
+        })
+    })
+
     describe('commit', () => {
         it('should fail with nothing to commit', async () => {
             const result = await git.commit(repoDir, 'Empty commit')

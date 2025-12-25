@@ -11,6 +11,18 @@ import type { VaultConfig, CommitResult } from './types.js'
 import type { StorageProvider, StorageResult } from '../storage/types.js'
 
 /**
+ * Sleep for specified milliseconds
+ */
+function sleep(ms: number): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+// Retry configuration
+const MAX_RETRY_ATTEMPTS = 3
+const INITIAL_BACKOFF_MS = 1000 // 1 second
+const MAX_BACKOFF_MS = 8000 // 8 seconds
+
+/**
  * Simple mutex for serializing write operations
  */
 class Mutex {
@@ -103,6 +115,9 @@ export class VaultManager implements StorageProvider {
             // Set PAT for error sanitization (clone would have done this, but vault already exists)
             git.setPat(this.config.pat)
 
+            // Configure git user once (avoids spawning 2 processes per commit)
+            await git.configureUser(this.config.localPath)
+
             // Check for and recover from interrupted rebase (must be done before pull)
             await this.recoverFromInterruptedRebase()
 
@@ -137,6 +152,10 @@ export class VaultManager implements StorageProvider {
             if (!result.success) {
                 throw new Error(`Failed to clone vault: ${result.error}`)
             }
+
+            // Configure git user once after clone (avoids spawning 2 processes per commit)
+            await git.configureUser(this.config.localPath)
+
             this.lastPullTime = Date.now() // Fresh clone = fresh data
         }
 
@@ -145,7 +164,25 @@ export class VaultManager implements StorageProvider {
     }
 
     /**
-     * Pull latest changes from remote
+     * Check if an error is transient and worth retrying
+     */
+    private isTransientError(error: string | undefined): boolean {
+        if (!error) return false
+        const transientPatterns = [
+            'Resource temporarily unavailable',
+            'cannot fork',
+            'Connection refused',
+            'Connection reset',
+            'timed out',
+            'timeout',
+            'temporary failure',
+            'Could not resolve host',
+        ]
+        return transientPatterns.some(pattern => error.toLowerCase().includes(pattern.toLowerCase()))
+    }
+
+    /**
+     * Pull latest changes from remote with exponential backoff
      * @returns true if pull succeeded, false otherwise
      */
     async pull(): Promise<{ success: boolean; error?: string }> {
@@ -156,8 +193,21 @@ export class VaultManager implements StorageProvider {
             // Check for and recover from any interrupted rebase before pulling
             await this.recoverFromInterruptedRebase()
 
-            const result = await git.pull(this.config.localPath, { rebase: true })
-            if (!result.success) {
+            let lastError: string | undefined
+            let backoffMs = INITIAL_BACKOFF_MS
+
+            for (let attempt = 1; attempt <= MAX_RETRY_ATTEMPTS; attempt++) {
+                const result = await git.pull(this.config.localPath, { rebase: true })
+
+                if (result.success) {
+                    if (attempt > 1) {
+                        console.log(`[vault] Pull succeeded on attempt ${attempt}`)
+                    }
+                    return { success: true }
+                }
+
+                lastError = result.error
+
                 // Check if this is a rebase-related error that we can recover from
                 const isRebaseError =
                     result.error?.includes('Cannot rebase onto multiple branches') ||
@@ -170,21 +220,27 @@ export class VaultManager implements StorageProvider {
                     await git.rebaseAbort(this.config.localPath)
                     await git.resetHard(this.config.localPath)
 
-                    // Retry the pull
-                    const retryResult = await git.pull(this.config.localPath, { rebase: true })
-                    if (retryResult.success) {
-                        console.log('[vault] Successfully recovered and pulled after rebase error')
-                        return { success: true }
-                    }
-
-                    console.warn(`[vault] Pull retry also failed: ${retryResult.error}`)
-                    return { success: false, error: retryResult.error }
+                    // Continue to next attempt (which will retry the pull)
+                    continue
                 }
 
-                console.warn(`[vault] Pull failed: ${result.error}`)
-                return { success: false, error: result.error }
+                // For transient errors, apply exponential backoff before retry
+                if (this.isTransientError(result.error) && attempt < MAX_RETRY_ATTEMPTS) {
+                    console.warn(
+                        `[vault] Pull failed (attempt ${attempt}/${MAX_RETRY_ATTEMPTS}): ${result.error}. ` +
+                            `Retrying in ${backoffMs}ms...`,
+                    )
+                    await sleep(backoffMs)
+                    backoffMs = Math.min(backoffMs * 2, MAX_BACKOFF_MS)
+                    continue
+                }
+
+                // Non-transient error or final attempt, don't retry
+                break
             }
-            return { success: true }
+
+            console.warn(`[vault] Pull failed after ${MAX_RETRY_ATTEMPTS} attempts: ${lastError}`)
+            return { success: false, error: lastError }
         } finally {
             this.pullMutex.release()
         }

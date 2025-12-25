@@ -1,9 +1,16 @@
 /**
  * Git command wrappers
+ *
+ * Includes timeout handling to prevent hung processes from accumulating
+ * and causing "cannot fork()" resource exhaustion errors.
  */
 
-import { $ } from 'bun'
 import type { GitResult, CommitResult } from './types.js'
+
+// Timeout constants (in milliseconds)
+const GIT_OPERATION_TIMEOUT_MS = 30_000 // 30 seconds for most operations
+const GIT_CLONE_TIMEOUT_MS = 120_000 // 2 minutes for clone (large repos)
+const GIT_NETWORK_TIMEOUT_MS = 60_000 // 1 minute for push/pull
 
 /**
  * Sanitize error messages to remove sensitive data like PAT tokens
@@ -23,22 +30,72 @@ function sanitizeError(error: string, pat?: string): string {
 let currentPat: string | undefined
 
 /**
- * Execute a git command in the specified directory
+ * Execute a git command in the specified directory with timeout
+ * Uses Bun.spawn for explicit process management and cleanup
  */
-async function execGit(cwd: string, args: string[]): Promise<GitResult> {
-    try {
-        const result = await $`git ${args}`.cwd(cwd).quiet()
-        return {
-            success: true,
-            output: result.text().trim(),
+async function execGit(cwd: string, args: string[], timeoutMs: number = GIT_OPERATION_TIMEOUT_MS): Promise<GitResult> {
+    const proc = Bun.spawn(['git', ...args], {
+        cwd,
+        stdout: 'pipe',
+        stderr: 'pipe',
+    })
+
+    // Set up timeout to kill the process if it hangs
+    const timeoutId = setTimeout(() => {
+        try {
+            proc.kill()
+        } catch {
+            // Process may have already exited
         }
-    } catch (error) {
-        const err = error as Error & { stderr?: { toString(): string } }
-        const rawError = err.stderr?.toString() || err.message
+    }, timeoutMs)
+
+    try {
+        // Wait for process to complete
+        const exitCode = await proc.exited
+
+        // Clear timeout since process completed
+        clearTimeout(timeoutId)
+
+        // Read stdout and stderr
+        const stdout = await new Response(proc.stdout).text()
+        const stderr = await new Response(proc.stderr).text()
+
+        if (exitCode === 0) {
+            return {
+                success: true,
+                output: stdout.trim(),
+            }
+        }
+
         return {
             success: false,
             output: '',
-            error: sanitizeError(rawError, currentPat),
+            error: sanitizeError(stderr || `Git exited with code ${exitCode}`, currentPat),
+        }
+    } catch (error) {
+        clearTimeout(timeoutId)
+
+        // Ensure process is killed on any error
+        try {
+            proc.kill()
+        } catch {
+            // Process may have already exited
+        }
+
+        const err = error as Error
+        // Check if this was a timeout (process was killed)
+        if (err.message?.includes('killed') || err.name === 'AbortError') {
+            return {
+                success: false,
+                output: '',
+                error: `Git operation timed out after ${timeoutMs}ms`,
+            }
+        }
+
+        return {
+            success: false,
+            output: '',
+            error: sanitizeError(err.message, currentPat),
         }
     }
 }
@@ -53,22 +110,66 @@ export async function clone(repoUrl: string, localPath: string, pat: string): Pr
     // Insert PAT into URL for authentication
     const authenticatedUrl = repoUrl.replace('https://', `https://${pat}@`)
 
-    try {
-        // Disable git credential prompts - we use PAT embedded in URL
-        const result = await $`git clone ${authenticatedUrl} ${localPath}`
-            .env({ ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' })
-            .quiet()
-        return {
-            success: true,
-            output: result.text().trim(),
+    const proc = Bun.spawn(['git', 'clone', authenticatedUrl, localPath], {
+        stdout: 'pipe',
+        stderr: 'pipe',
+        env: {
+            ...process.env,
+            GIT_TERMINAL_PROMPT: '0',
+            GIT_ASKPASS: '',
+        },
+    })
+
+    // Set up timeout for clone (longer than normal operations)
+    const timeoutId = setTimeout(() => {
+        try {
+            proc.kill()
+        } catch {
+            // Process may have already exited
         }
-    } catch (error) {
-        const err = error as Error & { stderr?: { toString(): string } }
-        const rawError = err.stderr?.toString() || err.message
+    }, GIT_CLONE_TIMEOUT_MS)
+
+    try {
+        const exitCode = await proc.exited
+        clearTimeout(timeoutId)
+
+        const stdout = await new Response(proc.stdout).text()
+        const stderr = await new Response(proc.stderr).text()
+
+        if (exitCode === 0) {
+            return {
+                success: true,
+                output: stdout.trim(),
+            }
+        }
+
         return {
             success: false,
             output: '',
-            error: sanitizeError(rawError, pat),
+            error: sanitizeError(stderr || `Git clone exited with code ${exitCode}`, pat),
+        }
+    } catch (error) {
+        clearTimeout(timeoutId)
+
+        try {
+            proc.kill()
+        } catch {
+            // Process may have already exited
+        }
+
+        const err = error as Error
+        if (err.message?.includes('killed') || err.name === 'AbortError') {
+            return {
+                success: false,
+                output: '',
+                error: `Git clone timed out after ${GIT_CLONE_TIMEOUT_MS}ms`,
+            }
+        }
+
+        return {
+            success: false,
+            output: '',
+            error: sanitizeError(err.message, pat),
         }
     }
 }
@@ -88,14 +189,14 @@ export async function pull(cwd: string, options: { rebase?: boolean } = {}): Pro
     if (options.rebase) {
         args.push('--rebase')
     }
-    return execGit(cwd, args)
+    return execGit(cwd, args, GIT_NETWORK_TIMEOUT_MS)
 }
 
 /**
  * Push changes to remote
  */
 export async function push(cwd: string): Promise<GitResult> {
-    return execGit(cwd, ['push'])
+    return execGit(cwd, ['push'], GIT_NETWORK_TIMEOUT_MS)
 }
 
 /**
@@ -106,13 +207,24 @@ export async function add(cwd: string, filePath: string): Promise<GitResult> {
 }
 
 /**
+ * Configure git user for commits (should be called once during initialization)
+ */
+export async function configureUser(
+    cwd: string,
+    email: string = 'tether@localhost',
+    name: string = 'Tether MCP',
+): Promise<GitResult> {
+    const emailResult = await execGit(cwd, ['config', 'user.email', email])
+    if (!emailResult.success) {
+        return emailResult
+    }
+    return execGit(cwd, ['config', 'user.name', name])
+}
+
+/**
  * Commit staged changes
  */
 export async function commit(cwd: string, message: string): Promise<CommitResult> {
-    // Configure git user if not set (for containers)
-    await execGit(cwd, ['config', 'user.email', 'tether@localhost'])
-    await execGit(cwd, ['config', 'user.name', 'Tether MCP'])
-
     const result = await execGit(cwd, ['commit', '-m', message])
     if (!result.success) {
         return {
