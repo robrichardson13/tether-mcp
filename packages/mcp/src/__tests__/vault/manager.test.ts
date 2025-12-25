@@ -47,13 +47,19 @@ describe('VaultManager', () => {
                 output: 'Cloned',
             })
             const isRepoSpy = spyOn(git, 'isRepo').mockResolvedValue(false)
+            const configureUserSpy = spyOn(git, 'configureUser').mockResolvedValue({
+                success: true,
+                output: '',
+            })
 
             await manager.initialize()
 
             expect(cloneSpy).toHaveBeenCalledWith('https://github.com/test/repo', localPath, 'test-token')
+            expect(configureUserSpy).toHaveBeenCalledWith(localPath)
 
             cloneSpy.mockRestore()
             isRepoSpy.mockRestore()
+            configureUserSpy.mockRestore()
         })
 
         it('should pull if repo already exists', async () => {
@@ -68,6 +74,10 @@ describe('VaultManager', () => {
 
             const isRepoSpy = spyOn(git, 'isRepo').mockResolvedValue(true)
             const isRebaseInProgressSpy = spyOn(git, 'isRebaseInProgress').mockResolvedValue(false)
+            const configureUserSpy = spyOn(git, 'configureUser').mockResolvedValue({
+                success: true,
+                output: '',
+            })
             const statusSpy = spyOn(git, 'status').mockResolvedValue({
                 success: true,
                 output: '',
@@ -80,11 +90,13 @@ describe('VaultManager', () => {
             await manager.initialize()
 
             expect(isRepoSpy).toHaveBeenCalledWith(tempDir)
+            expect(configureUserSpy).toHaveBeenCalledWith(tempDir)
             expect(statusSpy).toHaveBeenCalledWith(tempDir)
             expect(pullSpy).toHaveBeenCalledWith(tempDir)
 
             isRepoSpy.mockRestore()
             isRebaseInProgressSpy.mockRestore()
+            configureUserSpy.mockRestore()
             statusSpy.mockRestore()
             pullSpy.mockRestore()
         })
@@ -98,6 +110,10 @@ describe('VaultManager', () => {
 
             const isRepoSpy = spyOn(git, 'isRepo').mockResolvedValue(true)
             const isRebaseInProgressSpy = spyOn(git, 'isRebaseInProgress').mockResolvedValue(false)
+            const configureUserSpy = spyOn(git, 'configureUser').mockResolvedValue({
+                success: true,
+                output: '',
+            })
             const statusSpy = spyOn(git, 'status').mockResolvedValue({
                 success: true,
                 output: ' M dirty-file.md',
@@ -119,6 +135,7 @@ describe('VaultManager', () => {
 
             isRepoSpy.mockRestore()
             isRebaseInProgressSpy.mockRestore()
+            configureUserSpy.mockRestore()
             statusSpy.mockRestore()
             resetSpy.mockRestore()
             pullSpy.mockRestore()
@@ -133,6 +150,10 @@ describe('VaultManager', () => {
 
             const isRepoSpy = spyOn(git, 'isRepo').mockResolvedValue(true)
             const isRebaseInProgressSpy = spyOn(git, 'isRebaseInProgress').mockResolvedValue(false)
+            const configureUserSpy = spyOn(git, 'configureUser').mockResolvedValue({
+                success: true,
+                output: '',
+            })
             const statusSpy = spyOn(git, 'status').mockResolvedValue({
                 success: true,
                 output: '',
@@ -150,6 +171,7 @@ describe('VaultManager', () => {
 
             isRepoSpy.mockRestore()
             isRebaseInProgressSpy.mockRestore()
+            configureUserSpy.mockRestore()
             statusSpy.mockRestore()
             pullSpy.mockRestore()
         })
@@ -184,6 +206,10 @@ describe('VaultManager', () => {
 
             const isRepoSpy = spyOn(git, 'isRepo').mockResolvedValue(true)
             const isRebaseInProgressSpy = spyOn(git, 'isRebaseInProgress').mockResolvedValue(false)
+            const configureUserSpy = spyOn(git, 'configureUser').mockResolvedValue({
+                success: true,
+                output: '',
+            })
             const statusSpy = spyOn(git, 'status').mockResolvedValue({
                 success: true,
                 output: '',
@@ -198,6 +224,7 @@ describe('VaultManager', () => {
 
             isRepoSpy.mockRestore()
             isRebaseInProgressSpy.mockRestore()
+            configureUserSpy.mockRestore()
             statusSpy.mockRestore()
             pullSpy.mockRestore()
         })
@@ -212,6 +239,10 @@ describe('VaultManager', () => {
             })
 
             const isRepoSpy = spyOn(git, 'isRepo').mockResolvedValue(false)
+            const configureUserSpy = spyOn(git, 'configureUser').mockResolvedValue({
+                success: true,
+                output: '',
+            })
 
             const cloneSpy = spyOn(git, 'clone').mockImplementation(async (_url, path, _pat) => {
                 if (existsSync(path)) {
@@ -229,6 +260,7 @@ describe('VaultManager', () => {
             expect(cloneSpy).toHaveBeenCalledWith('https://github.com/test/repo', tempDir, 'test-token')
 
             isRepoSpy.mockRestore()
+            configureUserSpy.mockRestore()
             cloneSpy.mockRestore()
         })
     })
@@ -250,6 +282,85 @@ describe('VaultManager', () => {
             await manager.pull()
 
             expect(pullSpy).toHaveBeenCalledWith(tempDir, { rebase: true })
+
+            isRebaseInProgressSpy.mockRestore()
+            pullSpy.mockRestore()
+        })
+
+        it('should retry on transient errors with exponential backoff', async () => {
+            const manager = new VaultManager({
+                repoUrl: 'https://github.com/test/repo',
+                pat: 'test-token',
+                localPath: tempDir,
+            })
+
+            const isRebaseInProgressSpy = spyOn(git, 'isRebaseInProgress').mockResolvedValue(false)
+            let callCount = 0
+            const pullSpy = spyOn(git, 'pull').mockImplementation(async () => {
+                callCount++
+                if (callCount < 3) {
+                    return {
+                        success: false,
+                        output: '',
+                        error: 'Resource temporarily unavailable',
+                    }
+                }
+                return { success: true, output: 'OK' }
+            })
+
+            const result = await manager.pull()
+
+            expect(result.success).toBe(true)
+            expect(pullSpy).toHaveBeenCalledTimes(3)
+
+            isRebaseInProgressSpy.mockRestore()
+            pullSpy.mockRestore()
+        })
+
+        it('should not retry on non-transient errors', async () => {
+            const manager = new VaultManager({
+                repoUrl: 'https://github.com/test/repo',
+                pat: 'test-token',
+                localPath: tempDir,
+            })
+
+            const isRebaseInProgressSpy = spyOn(git, 'isRebaseInProgress').mockResolvedValue(false)
+            const pullSpy = spyOn(git, 'pull').mockResolvedValue({
+                success: false,
+                output: '',
+                error: 'Authentication failed',
+            })
+
+            const result = await manager.pull()
+
+            expect(result.success).toBe(false)
+            expect(result.error).toBe('Authentication failed')
+            expect(pullSpy).toHaveBeenCalledTimes(1)
+
+            isRebaseInProgressSpy.mockRestore()
+            pullSpy.mockRestore()
+        })
+
+        it('should fail after max retry attempts', async () => {
+            const manager = new VaultManager({
+                repoUrl: 'https://github.com/test/repo',
+                pat: 'test-token',
+                localPath: tempDir,
+            })
+
+            const isRebaseInProgressSpy = spyOn(git, 'isRebaseInProgress').mockResolvedValue(false)
+            const pullSpy = spyOn(git, 'pull').mockResolvedValue({
+                success: false,
+                output: '',
+                error: 'cannot fork: Resource temporarily unavailable',
+            })
+
+            const result = await manager.pull()
+
+            expect(result.success).toBe(false)
+            expect(result.error).toContain('cannot fork')
+            // Should have tried 3 times (MAX_RETRY_ATTEMPTS)
+            expect(pullSpy).toHaveBeenCalledTimes(3)
 
             isRebaseInProgressSpy.mockRestore()
             pullSpy.mockRestore()
