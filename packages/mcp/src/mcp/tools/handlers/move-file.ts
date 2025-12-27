@@ -15,9 +15,9 @@ export const moveFileTool: ToolDefinition<MoveFileArgs> = {
     name: 'move_file',
     config: {
         description:
-            'Move or rename a file within the vault. Fails if destination exists or destination directory does not exist.',
+            'Move or rename a file or directory within the vault. For directories, all contents are moved recursively. Fails if destination exists or destination directory does not exist.',
         inputSchema: {
-            source_path: z.string().describe('Current path relative to vault root'),
+            source_path: z.string().describe('Current path relative to vault root (file or directory)'),
             destination_path: z.string().describe('New path relative to vault root'),
         },
         annotations: {
@@ -39,7 +39,7 @@ export const moveFileTool: ToolDefinition<MoveFileArgs> = {
                 content: [
                     {
                         type: 'text' as const,
-                        text: `File moved from ${result.source_path} to ${result.destination_path}`,
+                        text: `Moved ${result.source_path} to ${result.destination_path}`,
                     },
                 ],
             }
