@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
-import { access, readFile } from 'node:fs/promises'
+import { access, readFile, rm, lstat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { moveFileInVault } from '../../mcp/tools/move_file.js'
 import {
@@ -94,7 +94,7 @@ describe('moveFileInVault', () => {
                 source_path: 'does-not-exist.md',
                 destination_path: 'somewhere.md',
             }),
-        ).rejects.toThrow('Source file not found')
+        ).rejects.toThrow('Source not found')
     })
 
     it('should throw error if destination file already exists', async () => {
@@ -108,7 +108,7 @@ describe('moveFileInVault', () => {
                 source_path: 'move-source.md',
                 destination_path: 'existing-dest.md',
             }),
-        ).rejects.toThrow('Destination file already exists')
+        ).rejects.toThrow('Destination already exists')
     })
 
     it('should throw error if destination directory does not exist', async () => {
@@ -146,19 +146,6 @@ describe('moveFileInVault', () => {
                 destination_path: '../outside/file.md',
             }),
         ).rejects.toThrow('Path traversal not allowed')
-    })
-
-    it('should reject moving directories', async () => {
-        const mockManager = createMockVaultManager(vault.path)
-
-        await createTestFile(vault.path, 'my-folder/file.md', 'content')
-
-        await expect(
-            moveFileInVault(mockManager as any, {
-                source_path: 'my-folder',
-                destination_path: 'renamed-folder',
-            }),
-        ).rejects.toThrow('Source path is a directory')
     })
 
     it('should handle git commit failure', async () => {
@@ -219,6 +206,164 @@ describe('moveFileInVault', () => {
             // Both source (for deletion) and destination (for addition) should be staged
             expect(stagedPaths).toContain('stage-test-source.md')
             expect(stagedPaths).toContain('stage-test-dest/moved.md')
+        })
+    })
+
+    describe('directory move', () => {
+        it('should move a directory with files to a new location', async () => {
+            const mockManager = createMockVaultManager(vault.path)
+
+            // Create source directory with files
+            await createTestFile(vault.path, 'source-dir/file1.md', 'Content 1')
+            await createTestFile(vault.path, 'source-dir/file2.md', 'Content 2')
+            await createTestFile(vault.path, 'dest-parent/.gitkeep', '')
+
+            const result = await moveFileInVault(mockManager as any, {
+                source_path: 'source-dir',
+                destination_path: 'dest-parent/moved-dir',
+            })
+
+            expect(result.success).toBe(true)
+            expect(result.source_path).toBe('source-dir')
+            expect(result.destination_path).toBe('dest-parent/moved-dir')
+
+            // Verify source no longer exists
+            await expect(access(join(vault.path, 'source-dir'))).rejects.toThrow()
+
+            // Verify destination exists with correct content
+            const content1 = await readFile(join(vault.path, 'dest-parent/moved-dir/file1.md'), 'utf-8')
+            expect(content1).toBe('Content 1')
+            const content2 = await readFile(join(vault.path, 'dest-parent/moved-dir/file2.md'), 'utf-8')
+            expect(content2).toBe('Content 2')
+        })
+
+        it('should move a directory with nested subdirectories', async () => {
+            const mockManager = createMockVaultManager(vault.path)
+
+            // Create source directory with nested structure
+            await createTestFile(vault.path, 'nested-source/level1/level2/deep.md', 'Deep content')
+            await createTestFile(vault.path, 'nested-source/root.md', 'Root content')
+            await createTestFile(vault.path, 'nested-dest/.gitkeep', '')
+
+            const result = await moveFileInVault(mockManager as any, {
+                source_path: 'nested-source',
+                destination_path: 'nested-dest/moved',
+            })
+
+            expect(result.success).toBe(true)
+
+            // Verify nested structure preserved
+            const deepContent = await readFile(join(vault.path, 'nested-dest/moved/level1/level2/deep.md'), 'utf-8')
+            expect(deepContent).toBe('Deep content')
+            const rootContent = await readFile(join(vault.path, 'nested-dest/moved/root.md'), 'utf-8')
+            expect(rootContent).toBe('Root content')
+        })
+
+        it('should move an empty directory', async () => {
+            const mockManager = createMockVaultManager(vault.path)
+
+            // Create empty source directory (need at least one file to create the dir)
+            await createTestFile(vault.path, 'empty-source/.gitkeep', '')
+            // Remove the .gitkeep to make it empty
+            await rm(join(vault.path, 'empty-source/.gitkeep'))
+            await createTestFile(vault.path, 'empty-dest/.gitkeep', '')
+
+            const result = await moveFileInVault(mockManager as any, {
+                source_path: 'empty-source',
+                destination_path: 'empty-dest/moved-empty',
+            })
+
+            expect(result.success).toBe(true)
+
+            // Verify source no longer exists
+            await expect(access(join(vault.path, 'empty-source'))).rejects.toThrow()
+
+            // Verify destination exists and is a directory
+            const destStats = await lstat(join(vault.path, 'empty-dest/moved-empty'))
+            expect(destStats.isDirectory()).toBe(true)
+        })
+
+        it('should rename a directory in the same location', async () => {
+            const mockManager = createMockVaultManager(vault.path)
+
+            await createTestFile(vault.path, 'old-dir-name/content.md', 'Some content')
+
+            const result = await moveFileInVault(mockManager as any, {
+                source_path: 'old-dir-name',
+                destination_path: 'new-dir-name',
+            })
+
+            expect(result.success).toBe(true)
+
+            // Verify old directory gone, new exists
+            await expect(access(join(vault.path, 'old-dir-name'))).rejects.toThrow()
+            const content = await readFile(join(vault.path, 'new-dir-name/content.md'), 'utf-8')
+            expect(content).toBe('Some content')
+        })
+
+        it('should throw error if destination directory already exists', async () => {
+            const mockManager = createMockVaultManager(vault.path)
+
+            await createTestFile(vault.path, 'dir-to-move/file.md', 'Content')
+            await createTestFile(vault.path, 'existing-dir/file.md', 'Other content')
+
+            await expect(
+                moveFileInVault(mockManager as any, {
+                    source_path: 'dir-to-move',
+                    destination_path: 'existing-dir',
+                }),
+            ).rejects.toThrow('Destination already exists')
+        })
+
+        it('should throw error if destination parent does not exist for directory', async () => {
+            const mockManager = createMockVaultManager(vault.path)
+
+            await createTestFile(vault.path, 'dir-for-missing-parent/file.md', 'Content')
+
+            await expect(
+                moveFileInVault(mockManager as any, {
+                    source_path: 'dir-for-missing-parent',
+                    destination_path: 'nonexistent/moved-dir',
+                }),
+            ).rejects.toThrow('Destination directory does not exist')
+        })
+
+        it('should move directory with mixed content (files + subdirs)', async () => {
+            const mockManager = createMockVaultManager(vault.path)
+
+            // Create mixed content
+            await createTestFile(vault.path, 'mixed-source/file1.md', 'File 1')
+            await createTestFile(vault.path, 'mixed-source/subdir1/file2.md', 'File 2')
+            await createTestFile(vault.path, 'mixed-source/subdir2/nested/file3.md', 'File 3')
+            await createTestFile(vault.path, 'mixed-dest/.gitkeep', '')
+
+            const result = await moveFileInVault(mockManager as any, {
+                source_path: 'mixed-source',
+                destination_path: 'mixed-dest/moved',
+            })
+
+            expect(result.success).toBe(true)
+
+            // Verify all content moved
+            await expect(access(join(vault.path, 'mixed-source'))).rejects.toThrow()
+            expect(await readFile(join(vault.path, 'mixed-dest/moved/file1.md'), 'utf-8')).toBe('File 1')
+            expect(await readFile(join(vault.path, 'mixed-dest/moved/subdir1/file2.md'), 'utf-8')).toBe('File 2')
+            expect(await readFile(join(vault.path, 'mixed-dest/moved/subdir2/nested/file3.md'), 'utf-8')).toBe('File 3')
+        })
+
+        it('should reject symlink directories pointing outside vault', async () => {
+            const mockManager = createMockVaultManager(vault.path)
+
+            // Create a symlink directory pointing outside vault
+            await createTestSymlink(vault.path, 'symlink-dir-escape', '/tmp')
+            await createTestFile(vault.path, 'symlink-dir-dest/.gitkeep', '')
+
+            await expect(
+                moveFileInVault(mockManager as any, {
+                    source_path: 'symlink-dir-escape',
+                    destination_path: 'symlink-dir-dest/moved',
+                }),
+            ).rejects.toThrow('Symlink target outside vault not allowed')
         })
     })
 

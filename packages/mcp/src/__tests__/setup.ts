@@ -73,6 +73,11 @@ export function createMockVaultManager(vaultPath: string) {
             sha: 'abc123def456',
             error: undefined,
         }),
+        commitDirectoryMoveAndPush: async (_sourcePaths: string[], _destPaths: string[], _message: string) => ({
+            success: true,
+            sha: 'abc123def456',
+            error: undefined,
+        }),
         pull: async () => ({ success: true }),
         initialize: async () => {},
         onSessionConnect: async () => {},

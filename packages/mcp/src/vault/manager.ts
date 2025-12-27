@@ -388,6 +388,67 @@ export class VaultManager implements StorageProvider {
     }
 
     /**
+     * Commit and push a directory move operation
+     * Stages all source files (deletions) and destination files (additions) in a single commit
+     * Uses mutex to prevent concurrent write interleaving
+     */
+    async commitDirectoryMoveAndPush(
+        sourcePaths: string[],
+        destPaths: string[],
+        message: string,
+    ): Promise<CommitResult> {
+        // Acquire mutex to prevent concurrent writes from interleaving
+        await this.writeMutex.acquire()
+
+        try {
+            // Stage all source files (deletions)
+            for (const sourcePath of sourcePaths) {
+                const addResult = await git.add(this.config.localPath, sourcePath)
+                if (!addResult.success) {
+                    return {
+                        success: false,
+                        sha: '',
+                        error: `Failed to stage source file deletion: ${addResult.error}`,
+                    }
+                }
+            }
+
+            // Stage all destination files (additions)
+            for (const destPath of destPaths) {
+                const addResult = await git.add(this.config.localPath, destPath)
+                if (!addResult.success) {
+                    return {
+                        success: false,
+                        sha: '',
+                        error: `Failed to stage destination file: ${addResult.error}`,
+                    }
+                }
+            }
+
+            // Commit
+            const commitResult = await git.commit(this.config.localPath, message)
+            if (!commitResult.success) {
+                return commitResult
+            }
+
+            // Push
+            const pushResult = await git.push(this.config.localPath)
+            if (!pushResult.success) {
+                return {
+                    success: false,
+                    sha: commitResult.sha,
+                    error: `Committed but failed to push: ${pushResult.error}`,
+                }
+            }
+
+            return commitResult
+        } finally {
+            // Always release mutex
+            this.writeMutex.release()
+        }
+    }
+
+    /**
      * Sync on session connect - pull latest changes
      */
     async onSessionConnect(): Promise<void> {
