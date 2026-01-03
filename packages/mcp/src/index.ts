@@ -6,7 +6,8 @@ import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { logger } from 'hono/logger'
 import { StreamableHTTPTransport } from '@hono/mcp'
-import { createVaultManagerFromEnv, VaultManager } from './vault/index.js'
+import { createStorageProviderFromEnv } from './vault/index.js'
+import type { StorageProvider } from './storage/types.js'
 import { createMcpServer } from './mcp/index.js'
 import {
     createOAuthRoutes,
@@ -45,18 +46,18 @@ if (oauthEnabled || bearerTokenEnabled) {
 
 app.get('/health', c => c.json({ status: 'ok', service: 'tether-mcp' }))
 
-let vaultManager: VaultManager | null = null
-let initializationPromise: Promise<VaultManager> | null = null
+let storageProvider: StorageProvider | null = null
+let initializationPromise: Promise<StorageProvider> | null = null
 
-async function getVaultManager(): Promise<VaultManager> {
-    if (vaultManager) return vaultManager
+async function getStorageProvider(): Promise<StorageProvider> {
+    if (storageProvider) return storageProvider
     if (initializationPromise) return initializationPromise
 
     initializationPromise = (async () => {
-        const manager = createVaultManagerFromEnv()
-        await manager.initialize()
-        vaultManager = manager
-        return manager
+        const provider = createStorageProviderFromEnv()
+        await provider.initialize()
+        storageProvider = provider
+        return provider
     })()
 
     return initializationPromise
@@ -72,9 +73,9 @@ app.all('/mcp', async c => {
     }
 
     try {
-        const vault = await getVaultManager()
-        const mcpServer = createMcpServer(vault)
-        await vault.onSessionConnect()
+        const provider = await getStorageProvider()
+        const mcpServer = createMcpServer(provider)
+        await provider.onSessionConnect()
         const transport = new StreamableHTTPTransport()
         await mcpServer.connect(transport)
         return transport.handleRequest(c)
@@ -88,10 +89,10 @@ const port = parseInt(process.env.PORT || '3000', 10)
 
 printStartupBanner(oauthEnabled, bearerTokenEnabled)
 
-getVaultManager()
+getStorageProvider()
     .then(() => console.log(`[server] Listening on port ${port}`))
     .catch(err => {
-        console.error('[server] Failed to initialize vault:', err)
+        console.error('[server] Failed to initialize storage:', err)
         process.exit(1)
     })
 

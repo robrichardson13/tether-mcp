@@ -9,6 +9,7 @@
         "packages/*"
     ],
     "scripts": {
+        "check": "bun scripts/check.ts",
         "dev:mcp": "bun run --cwd packages/mcp dev",
         "build:mcp": "bun run --cwd packages/mcp build",
         "typecheck": "bun run --cwd packages/mcp typecheck",

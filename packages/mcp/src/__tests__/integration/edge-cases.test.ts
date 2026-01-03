@@ -222,9 +222,8 @@ describe('Edge Cases - write_file', () => {
     it('should propagate git commit failure', async () => {
         const failingManager = {
             path: vault.path,
-            commitAndPush: async () => ({
+            persist: async () => ({
                 success: false,
-                sha: '',
                 error: 'Push rejected: authentication failed',
             }),
         }
@@ -498,9 +497,8 @@ describe('Edge Cases - Git Operations Failure', () => {
         await createTestFile(vault.path, 'noerror.md', 'content')
         const failingManager = {
             path: vault.path,
-            commitAndPush: async () => ({
+            persist: async () => ({
                 success: false,
-                sha: '',
                 error: undefined, // No error message
             }),
         }
@@ -517,9 +515,9 @@ describe('Edge Cases - Git Operations Failure', () => {
         await createTestFile(vault.path, 'emptysha.md', 'content')
         const weirdManager = {
             path: vault.path,
-            commitAndPush: async () => ({
+            persist: async () => ({
                 success: true,
-                sha: '', // Empty SHA (shouldn't happen but testing edge case)
+                // StorageProvider.persist doesn't return sha
             }),
         }
 

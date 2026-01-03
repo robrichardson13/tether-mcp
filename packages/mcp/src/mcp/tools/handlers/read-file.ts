@@ -31,11 +31,11 @@ export const readFileTool: ToolDefinition<ReadFileArgs> = {
             idempotentHint: true,
         },
     },
-    handler: vaultManager => async args => {
+    handler: storageProvider => async args => {
         try {
-            await vaultManager.pullIfStale()
+            await storageProvider.syncIfStale()
 
-            const result = await readFileFromVault(vaultManager.path, {
+            const result = await readFileFromVault(storageProvider.path, {
                 file_path: args.file_path,
                 offset: args.offset,
                 limit: args.limit,

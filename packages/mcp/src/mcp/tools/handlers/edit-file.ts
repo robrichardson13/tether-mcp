@@ -35,9 +35,9 @@ export const editFileTool: ToolDefinition<EditFileArgs> = {
             openWorldHint: true,
         },
     },
-    handler: vaultManager => async args => {
+    handler: storageProvider => async args => {
         try {
-            const result = await editFileInVault(vaultManager, {
+            const result = await editFileInVault(storageProvider, {
                 file_path: args.file_path,
                 old_string: args.old_string,
                 new_string: args.new_string,

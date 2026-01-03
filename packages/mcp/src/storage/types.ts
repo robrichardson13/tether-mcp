@@ -9,6 +9,8 @@
  * - Local filesystem
  */
 
+import type { CommitResult } from '../vault/types.js'
+
 /**
  * Result of a storage operation that modifies data
  */
@@ -69,4 +71,36 @@ export interface StorageProvider {
      * Called when a new session connects
      */
     onSessionConnect(): Promise<void>
+}
+
+/**
+ * Extended storage provider interface for move operations
+ *
+ * This interface adds move-specific methods required for file/directory moves.
+ * Both VaultManager and MultiVaultManager implement this interface.
+ */
+export interface MoveCapableProvider extends StorageProvider {
+    /**
+     * Commit and push a single file move
+     * Stages both the deletion (source) and addition (destination) in one commit
+     */
+    commitMoveAndPush(sourcePath: string, destPath: string, message: string): Promise<CommitResult>
+
+    /**
+     * Commit and push a directory move
+     * Stages all source file deletions and destination file additions in one commit
+     */
+    commitDirectoryMoveAndPush(sourcePaths: string[], destPaths: string[], message: string): Promise<CommitResult>
+
+    /**
+     * Move a file across repositories (multi-repo mode only)
+     * Uses read-before-delete pattern for safety
+     */
+    moveAcrossRepos?(sourcePath: string, destPath: string): Promise<CommitResult>
+
+    /**
+     * Move a directory across repositories (multi-repo mode only)
+     * Uses read-before-delete pattern for all files in the directory
+     */
+    moveDirectoryAcrossRepos?(sourcePath: string, destPath: string): Promise<CommitResult>
 }

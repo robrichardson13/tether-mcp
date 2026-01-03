@@ -5,6 +5,8 @@
 import { z } from 'zod/v4'
 import { grepInVault } from '../grep.js'
 import type { ToolDefinition } from './types.js'
+import type { MultiVaultManager } from '../../../vault/multi-manager.js'
+import type { GrepOutput, GrepFileMatch, GrepCountMatch, GrepContentMatch } from '../../types.js'
 
 interface GrepArgs {
     pattern: string
@@ -20,6 +22,59 @@ interface GrepArgs {
     multiline?: boolean
     head_limit?: number
     max_chars?: number
+}
+
+/**
+ * Check if the storage provider is a MultiVaultManager
+ */
+function isMultiVaultManager(provider: unknown): provider is MultiVaultManager {
+    return (
+        typeof provider === 'object' &&
+        provider !== null &&
+        'getRepoNames' in provider &&
+        typeof (provider as MultiVaultManager).getRepoNames === 'function'
+    )
+}
+
+/**
+ * Estimate tokens from character count
+ */
+function estimateTokens(chars: number): number {
+    return Math.ceil(chars / 4)
+}
+
+/**
+ * Format grep results for display
+ */
+function formatGrepResult(result: GrepOutput, showLineNumbers: boolean, prefix: string = ''): string {
+    if (result.output_mode === 'files_with_matches') {
+        const matches = result.matches as GrepFileMatch[]
+        return matches.map(m => (prefix ? `${prefix}/${m.file}` : m.file)).join('\n')
+    } else if (result.output_mode === 'count') {
+        const matches = result.matches as GrepCountMatch[]
+        return matches.map(m => `${prefix ? `${prefix}/${m.file}` : m.file}:${m.count}`).join('\n')
+    } else {
+        const matches = result.matches as GrepContentMatch[]
+        let lastFile = ''
+        const lines: string[] = []
+
+        for (const match of matches) {
+            const file = prefix ? `${prefix}/${match.file}` : match.file
+            if (lastFile && lastFile !== file && lines.length > 0) {
+                lines.push('--')
+            }
+            lastFile = file
+
+            const separator = match.is_context ? '-' : ':'
+            if (showLineNumbers) {
+                lines.push(`${file}${separator}${match.line_number}${separator}${match.content}`)
+            } else {
+                lines.push(`${file}${separator}${match.content}`)
+            }
+        }
+
+        return lines.join('\n')
+    }
 }
 
 export const grepTool: ToolDefinition<GrepArgs> = {
@@ -77,11 +132,125 @@ export const grepTool: ToolDefinition<GrepArgs> = {
             idempotentHint: true,
         },
     },
-    handler: vaultManager => async args => {
+    handler: storageProvider => async args => {
         try {
-            await vaultManager.pullIfStale()
+            await storageProvider.syncIfStale()
 
-            const result = await grepInVault(vaultManager.path, {
+            const path = args.path || ''
+            const normalizedPath = path.replace(/^\/+|\/+$/g, '')
+            const showLineNumbers = args.show_line_numbers !== false
+
+            // Multi-repo mode handling
+            if (isMultiVaultManager(storageProvider)) {
+                // If path is empty, search across all repos
+                if (!normalizedPath) {
+                    const managers = storageProvider.getAllManagers()
+                    const repoNames = storageProvider.getRepoNames()
+
+                    // Search all repos in parallel
+                    const searchPromises = managers.map(async (manager, index) => {
+                        const repoName = repoNames[index]
+                        try {
+                            const result = await grepInVault(manager.path, {
+                                pattern: args.pattern,
+                                output_mode: args.output_mode,
+                                glob: args.glob,
+                                type: args.type,
+                                case_insensitive: args.case_insensitive,
+                                show_line_numbers: args.show_line_numbers,
+                                context_after: args.context_after,
+                                context_before: args.context_before,
+                                context: args.context,
+                                multiline: args.multiline,
+                                head_limit: args.head_limit,
+                                max_chars: args.max_chars,
+                            })
+                            return { repoName, result }
+                        } catch {
+                            console.warn(`[grep] Failed to search in ${repoName}`)
+                            return null
+                        }
+                    })
+
+                    const results = await Promise.allSettled(searchPromises)
+                    const formattedParts: string[] = []
+                    let totalMatches = 0
+                    let totalChars = 0
+
+                    for (const result of results) {
+                        if (result.status === 'fulfilled' && result.value) {
+                            const { repoName, result: grepResult } = result.value
+                            const formatted = formatGrepResult(grepResult, showLineNumbers, repoName)
+                            if (formatted) {
+                                formattedParts.push(formatted)
+                            }
+                            totalMatches += grepResult.matches.length
+                            totalChars += grepResult.metadata.chars
+                        }
+                    }
+
+                    const formatted = formattedParts.join('\n')
+                    const metadataLine = `[${totalMatches} results, ${totalChars} chars, ~${estimateTokens(totalChars)} tokens]`
+
+                    return {
+                        content: [
+                            {
+                                type: 'text' as const,
+                                text: (formatted || '(no matches)') + `\n\n${metadataLine}`,
+                            },
+                        ],
+                    }
+                }
+
+                // Route to specific repo
+                const route = storageProvider.routePath(normalizedPath)
+
+                if (!route.manager) {
+                    const available = storageProvider.getRepoNames().join(', ')
+                    return {
+                        isError: true,
+                        content: [
+                            {
+                                type: 'text' as const,
+                                text: `Repository '${route.repoName}' not found. Available: ${available}`,
+                            },
+                        ],
+                    }
+                }
+
+                // Search within specific repo
+                const result = await grepInVault(route.manager.path, {
+                    pattern: args.pattern,
+                    path: route.relativePath,
+                    output_mode: args.output_mode,
+                    glob: args.glob,
+                    type: args.type,
+                    case_insensitive: args.case_insensitive,
+                    show_line_numbers: args.show_line_numbers,
+                    context_after: args.context_after,
+                    context_before: args.context_before,
+                    context: args.context,
+                    multiline: args.multiline,
+                    head_limit: args.head_limit,
+                    max_chars: args.max_chars,
+                })
+
+                const formatted = formatGrepResult(result, showLineNumbers, route.repoName!)
+                const truncatedNote = result.metadata.suggestion ? `\n\n${result.metadata.suggestion}` : ''
+                const metadataLine = `[${result.matches.length} results, ${result.metadata.chars} chars, ~${result.metadata.estimated_tokens} tokens${result.total_matches ? `, ${result.total_matches} total matches` : ''}]`
+
+                return {
+                    content: [
+                        {
+                            type: 'text' as const,
+                            text: (formatted || '(no matches)') + truncatedNote + `\n\n${metadataLine}`,
+                        },
+                    ],
+                }
+            }
+
+            // Single-repo mode (existing behavior)
+            const result = await grepInVault(storageProvider.path, {
                 pattern: args.pattern,
                 path: args.path,
                 output_mode: args.output_mode,
@@ -97,43 +266,7 @@ export const grepTool: ToolDefinition<GrepArgs> = {
                 max_chars: args.max_chars,
             })
 
-            let formatted: string
-            const showLineNumbers = args.show_line_numbers !== false
-
-            if (result.output_mode === 'files_with_matches') {
-                const matches = result.matches as { file: string }[]
-                formatted = matches.map(m => m.file).join('\n')
-            } else if (result.output_mode === 'count') {
-                const matches = result.matches as { file: string; count: number }[]
-                formatted = matches.map(m => `${m.file}:${m.count}`).join('\n')
-            } else {
-                const matches = result.matches as {
-                    file: string
-                    line_number: number
-                    content: string
-                    is_context?: boolean
-                }[]
-
-                let lastFile = ''
-                const lines: string[] = []
-
-                for (const match of matches) {
-                    if (lastFile && lastFile !== match.file && lines.length > 0) {
-                        lines.push('--')
-                    }
-                    lastFile = match.file
-
-                    const separator = match.is_context ? '-' : ':'
-                    if (showLineNumbers) {
-                        lines.push(`${match.file}${separator}${match.line_number}${separator}${match.content}`)
-                    } else {
-                        lines.push(`${match.file}${separator}${match.content}`)
-                    }
-                }
-
-                formatted = lines.join('\n')
-            }
-
+            const formatted = formatGrepResult(result, showLineNumbers)
             const truncatedNote = result.metadata.suggestion ? `\n\n${result.metadata.suggestion}` : ''
             const metadataLine = `[${result.matches.length} results, ${result.metadata.chars} chars, ~${result.metadata.estimated_tokens} tokens${result.total_matches ? `, ${result.total_matches} total matches` : ''}]`
 

@@ -82,6 +82,7 @@ export default tseslint.config(
         },
     },
     {
-        ignores: ['**/node_modules/**', '**/dist/**', '**/*.d.ts', '**/data/vault/**'],
+        // Ignore build artifacts and vault data directories (used for local dev/testing)
+        ignores: ['**/node_modules/**', '**/dist/**', '**/*.d.ts', '**/data/**'],
     },
 )

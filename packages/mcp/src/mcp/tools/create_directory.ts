@@ -5,28 +5,28 @@
 import { mkdir, lstat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { validatePathWithSymlinks, validatePath } from './read_file.js'
-import type { VaultManager } from '../../vault/index.js'
+import type { StorageProvider } from '../../storage/types.js'
 import type { CreateDirectoryInput, CreateDirectoryOutput } from '../types.js'
 
 export async function createDirectoryInVault(
-    vaultManager: VaultManager,
+    storageProvider: StorageProvider,
     input: CreateDirectoryInput,
 ): Promise<CreateDirectoryOutput> {
     const { path } = input
 
     // Validate the path first (basic traversal check)
-    const absolutePath = validatePath(vaultManager.path, path)
+    const absolutePath = validatePath(storageProvider.path, path)
 
     // Check if parent directories have symlink escapes
     // We need to check each parent segment that exists
     const parts = path.split('/')
-    let currentPath = vaultManager.path
+    let currentPath = storageProvider.path
     for (const part of parts) {
         if (!part) continue
         currentPath = join(currentPath, part)
         try {
             // If this path exists, validate it for symlink escapes
-            await validatePathWithSymlinks(vaultManager.path, parts.slice(0, parts.indexOf(part) + 1).join('/'))
+            await validatePathWithSymlinks(storageProvider.path, parts.slice(0, parts.indexOf(part) + 1).join('/'))
         } catch (error) {
             const err = error as NodeJS.ErrnoException
             if (err.code === 'ENOENT') {
@@ -66,7 +66,7 @@ export async function createDirectoryInVault(
     await writeFile(gitkeepPath, '', 'utf-8')
 
     // Persist changes via storage provider
-    const result = await vaultManager.commitAndPush(`${path}/.gitkeep`, `Create directory ${path} via Tether`)
+    const result = await storageProvider.persist(`${path}/.gitkeep`, `Create directory ${path} via Tether`)
 
     if (!result.success) {
         throw new Error(result.error || 'Failed to persist changes')
