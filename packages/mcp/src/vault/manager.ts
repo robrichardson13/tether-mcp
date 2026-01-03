@@ -388,6 +388,51 @@ export class VaultManager implements StorageProvider {
     }
 
     /**
+     * Commit and push multiple file changes in a single commit
+     * Stages all provided paths (additions or deletions) and commits them together
+     * Uses mutex to prevent concurrent write interleaving
+     */
+    async commitMultipleAndPush(paths: string[], message: string): Promise<CommitResult> {
+        // Acquire mutex to prevent concurrent writes from interleaving
+        await this.writeMutex.acquire()
+
+        try {
+            // Stage all files
+            for (const filePath of paths) {
+                const addResult = await git.add(this.config.localPath, filePath)
+                if (!addResult.success) {
+                    return {
+                        success: false,
+                        sha: '',
+                        error: `Failed to stage file: ${addResult.error}`,
+                    }
+                }
+            }
+
+            // Commit
+            const commitResult = await git.commit(this.config.localPath, message)
+            if (!commitResult.success) {
+                return commitResult
+            }
+
+            // Push
+            const pushResult = await git.push(this.config.localPath)
+            if (!pushResult.success) {
+                return {
+                    success: false,
+                    sha: commitResult.sha,
+                    error: `Committed but failed to push: ${pushResult.error}`,
+                }
+            }
+
+            return commitResult
+        } finally {
+            // Always release mutex
+            this.writeMutex.release()
+        }
+    }
+
+    /**
      * Commit and push a directory move operation
      * Stages all source files (deletions) and destination files (additions) in a single commit
      * Uses mutex to prevent concurrent write interleaving

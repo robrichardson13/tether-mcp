@@ -26,9 +26,9 @@ export const createDirectoryTool: ToolDefinition<CreateDirectoryArgs> = {
             openWorldHint: true,
         },
     },
-    handler: vaultManager => async args => {
+    handler: storageProvider => async args => {
         try {
-            const result = await createDirectoryInVault(vaultManager, {
+            const result = await createDirectoryInVault(storageProvider, {
                 path: args.path,
             })
 

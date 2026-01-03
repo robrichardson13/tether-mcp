@@ -4,17 +4,17 @@
 
 import { unlink, lstat } from 'node:fs/promises'
 import { validatePathWithSymlinks } from './read_file.js'
-import type { VaultManager } from '../../vault/index.js'
+import type { StorageProvider } from '../../storage/types.js'
 import type { DeleteFileInput, DeleteFileOutput } from '../types.js'
 
 export async function deleteFileFromVault(
-    vaultManager: VaultManager,
+    storageProvider: StorageProvider,
     input: DeleteFileInput,
 ): Promise<DeleteFileOutput> {
     const { file_path } = input
 
     // Validate path (including symlink check)
-    const absolutePath = await validatePathWithSymlinks(vaultManager.path, file_path)
+    const absolutePath = await validatePathWithSymlinks(storageProvider.path, file_path)
 
     // Check that the path exists and is a file (not a directory)
     try {
@@ -34,7 +34,7 @@ export async function deleteFileFromVault(
     await unlink(absolutePath)
 
     // Persist changes via storage provider
-    const result = await vaultManager.commitAndPush(file_path, `Delete ${file_path} via Tether`)
+    const result = await storageProvider.persist(file_path, `Delete ${file_path} via Tether`)
 
     if (!result.success) {
         throw new Error(result.error || 'Failed to persist changes')

@@ -28,9 +28,9 @@ export const writeFileTool: ToolDefinition<WriteFileArgs> = {
             openWorldHint: true,
         },
     },
-    handler: vaultManager => async args => {
+    handler: storageProvider => async args => {
         try {
-            await writeFileToVault(vaultManager, {
+            await writeFileToVault(storageProvider, {
                 file_path: args.file_path,
                 content: args.content,
             })

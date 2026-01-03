@@ -2,7 +2,7 @@
  * Type definitions for MCP tool handlers
  */
 
-import type { VaultManager } from '../../../vault/index.js'
+import type { StorageProvider } from '../../../storage/types.js'
 
 export interface ToolConfig {
     description: string
@@ -29,5 +29,5 @@ export interface ToolResult {
 export interface ToolDefinition<TArgs = unknown> {
     name: string
     config: ToolConfig
-    handler: (vaultManager: VaultManager) => (args: TArgs) => Promise<ToolResult>
+    handler: (storageProvider: StorageProvider) => (args: TArgs) => Promise<ToolResult>
 }

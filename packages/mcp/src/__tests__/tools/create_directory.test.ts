@@ -122,9 +122,8 @@ describe('createDirectoryInVault', () => {
     it('should handle git commit failure', async () => {
         const failingManager = {
             path: vault.path,
-            commitAndPush: async () => ({
+            persist: async () => ({
                 success: false,
-                sha: '',
                 error: 'Git push failed',
             }),
         }

@@ -5,6 +5,7 @@
 import { z } from 'zod/v4'
 import { moveFileInVault } from '../move_file.js'
 import type { ToolDefinition } from './types.js'
+import type { MoveCapableProvider } from '../../../storage/types.js'
 
 interface MoveFileArgs {
     source_path: string
@@ -28,9 +29,10 @@ export const moveFileTool: ToolDefinition<MoveFileArgs> = {
             openWorldHint: true,
         },
     },
-    handler: vaultManager => async args => {
+    handler: storageProvider => async args => {
         try {
-            const result = await moveFileInVault(vaultManager, {
+            // Both VaultManager and MultiVaultManager implement MoveCapableProvider
+            const result = await moveFileInVault(storageProvider as MoveCapableProvider, {
                 source_path: args.source_path,
                 destination_path: args.destination_path,
             })

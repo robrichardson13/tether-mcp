@@ -4,10 +4,10 @@
 
 import { readFile, writeFile } from 'node:fs/promises'
 import { validatePathWithSymlinks } from './read_file.js'
-import type { VaultManager } from '../../vault/index.js'
+import type { StorageProvider } from '../../storage/types.js'
 import type { EditFileInput, EditFileOutput } from '../types.js'
 
-export async function editFileInVault(vaultManager: VaultManager, input: EditFileInput): Promise<EditFileOutput> {
+export async function editFileInVault(storageProvider: StorageProvider, input: EditFileInput): Promise<EditFileOutput> {
     const { file_path, old_string, new_string, replace_all = false } = input
 
     // Validate inputs
@@ -16,7 +16,7 @@ export async function editFileInVault(vaultManager: VaultManager, input: EditFil
     }
 
     // Validate path (including symlink check)
-    const absolutePath = await validatePathWithSymlinks(vaultManager.path, file_path)
+    const absolutePath = await validatePathWithSymlinks(storageProvider.path, file_path)
 
     // Read the file
     let content: string
@@ -59,7 +59,7 @@ export async function editFileInVault(vaultManager: VaultManager, input: EditFil
     await writeFile(absolutePath, newContent, 'utf-8')
 
     // Persist changes via storage provider
-    const result = await vaultManager.commitAndPush(file_path, `Edit ${file_path} via Tether`)
+    const result = await storageProvider.persist(file_path, `Edit ${file_path} via Tether`)
 
     if (!result.success) {
         throw new Error(result.error || 'Failed to persist changes')

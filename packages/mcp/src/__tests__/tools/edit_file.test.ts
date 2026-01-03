@@ -172,9 +172,8 @@ describe('editFileInVault', () => {
         await createTestFile(vault.path, 'gitfail.md', 'Hello, World!')
         const failingManager = {
             path: vault.path,
-            commitAndPush: async () => ({
+            persist: async () => ({
                 success: false,
-                sha: '',
                 error: 'Commit failed',
             }),
         }

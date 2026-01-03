@@ -25,9 +25,9 @@ export const deleteFileTool: ToolDefinition<DeleteFileArgs> = {
             openWorldHint: true,
         },
     },
-    handler: vaultManager => async args => {
+    handler: storageProvider => async args => {
         try {
-            await deleteFileFromVault(vaultManager, {
+            await deleteFileFromVault(storageProvider, {
                 file_path: args.file_path,
             })
 
