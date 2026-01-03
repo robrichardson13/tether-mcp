@@ -52,6 +52,9 @@ bun install
 # Run MCP server in development
 bun run dev:mcp
 
+# Dev server logs (if VS Code task is running)
+# Logs are written to .logs/mcp.log with timestamps
+
 # Build MCP server
 bun run build:mcp
 
@@ -72,6 +75,8 @@ bun run format:check
 # Run from package directory
 cd packages/mcp && bun run dev
 ```
+
+**VS Code**: The workspace includes a task that auto-starts the dev server on folder open. If running, logs are written to `.logs/mcp.log` with timestamps (ANSI codes stripped).
 
 ## MCP Tools
 

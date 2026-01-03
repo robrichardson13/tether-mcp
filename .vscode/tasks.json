@@ -1,0 +1,20 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Dev: MCP",
+            "type": "shell",
+            "command": "mkdir -p .logs && bun run dev:mcp 2>&1 | while IFS= read -r line; do printf '[%s] %s\\n' \"$(date '+%H:%M:%S')\" \"$line\"; done | tee >(sed 's/\\x1b\\[[0-9;]*m//g' > .logs/mcp.log)",
+            "isBackground": true,
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "never",
+                "panel": "dedicated",
+                "group": "dev"
+            },
+            "runOptions": {
+                "runOn": "folderOpen"
+            }
+        }
+    ]
+}
