@@ -162,17 +162,13 @@ npx @modelcontextprotocol/inspector
 
 ### Local CI (Run Before Committing)
 
-**Always run the local CI script before committing and creating a PR** to ensure all checks pass:
+**Always run the local CI checks before committing and creating a PR** to ensure all checks pass:
 
 ```bash
-# Run all CI checks locally
-./scripts/ci.sh
-
-# Or use the Claude Code slash command
-/ci
+bun run check
 ```
 
-The CI script runs the following checks in order:
+The check script runs the following checks in parallel:
 1. Type check (`bun run typecheck`)
 2. Lint (`bun run lint`)
 3. Format check (`bun run format:check`)
