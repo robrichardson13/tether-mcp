@@ -107,6 +107,18 @@ export interface MoveFileOutput {
     destination_path: string
 }
 
+// Copy file types
+export interface CopyFileInput {
+    source_path: string
+    destination_path: string
+}
+
+export interface CopyFileOutput {
+    success: boolean
+    source_path: string
+    destination_path: string
+}
+
 // Create directory types
 export interface CreateDirectoryInput {
     path: string

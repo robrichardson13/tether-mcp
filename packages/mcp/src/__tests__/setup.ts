@@ -87,6 +87,11 @@ export function createMockVaultManager(vaultPath: string) {
             sha: 'abc123def456',
             error: undefined,
         }),
+        commitMultipleAndPush: async (_paths: string[], _message: string) => ({
+            success: true,
+            sha: 'abc123def456',
+            error: undefined,
+        }),
         pull: async () => ({ success: true }),
         pullIfStale: async () => {},
         initialize: async () => {},
@@ -379,5 +384,89 @@ export function createMockMultiVaultManager(multiRepoVault: MultiRepoTestVault) 
                 error: undefined,
             }
         },
+        // Cross-repo file copy - performs actual filesystem operations (source remains)
+        copyAcrossRepos: async (sourcePath: string, destPath: string) => {
+            const { readFile: fsReadFile, writeFile: fsWriteFile, mkdir: fsMkdir } = await import('node:fs/promises')
+            const { dirname } = await import('node:path')
+
+            const sourceRoute = getManagerForPath(sourcePath)
+            const destRoute = getManagerForPath(destPath)
+
+            const absoluteSource = join(sourceRoute.manager.path, sourceRoute.relativePath)
+            const absoluteDest = join(destRoute.manager.path, destRoute.relativePath)
+
+            // Read source, write to dest (don't delete source)
+            const content = await fsReadFile(absoluteSource, 'utf-8')
+            await fsMkdir(dirname(absoluteDest), { recursive: true })
+            await fsWriteFile(absoluteDest, content, 'utf-8')
+
+            return {
+                success: true,
+                sha: 'abc123def456',
+                error: undefined,
+            }
+        },
+        // Cross-repo directory copy - performs actual filesystem operations (source remains)
+        copyDirectoryAcrossRepos: async (sourcePath: string, destPath: string) => {
+            const {
+                readFile: fsReadFile,
+                writeFile: fsWriteFile,
+                mkdir: fsMkdir,
+                readdir,
+            } = await import('node:fs/promises')
+            const { dirname } = await import('node:path')
+
+            const sourceRoute = getManagerForPath(sourcePath)
+            const destRoute = getManagerForPath(destPath)
+
+            const absoluteSourceDir = join(sourceRoute.manager.path, sourceRoute.relativePath)
+
+            // Collect all files recursively
+            const filesToCopy: Array<{ relativePath: string; content: string }> = []
+
+            async function collectFiles(dirPath: string, baseRelativePath: string): Promise<void> {
+                const entries = await readdir(dirPath, { withFileTypes: true })
+                for (const entry of entries) {
+                    const entryPath = join(dirPath, entry.name)
+                    const entryRelativePath = baseRelativePath ? `${baseRelativePath}/${entry.name}` : entry.name
+
+                    if (entry.isDirectory()) {
+                        await collectFiles(entryPath, entryRelativePath)
+                    } else if (entry.isFile()) {
+                        const content = await fsReadFile(entryPath, 'utf-8')
+                        filesToCopy.push({ relativePath: entryRelativePath, content })
+                    }
+                }
+            }
+
+            await collectFiles(absoluteSourceDir, '')
+
+            if (filesToCopy.length === 0) {
+                throw new Error('Source directory is empty or contains no files')
+            }
+
+            // Write all files to destination (don't delete source)
+            for (const file of filesToCopy) {
+                const destFilePath = destRoute.relativePath
+                    ? `${destRoute.relativePath}/${file.relativePath}`
+                    : file.relativePath
+                const absoluteDestPath = join(destRoute.manager.path, destFilePath)
+
+                await fsMkdir(dirname(absoluteDestPath), { recursive: true })
+                await fsWriteFile(absoluteDestPath, file.content, 'utf-8')
+            }
+
+            return {
+                success: true,
+                sha: 'abc123def456',
+                error: undefined,
+            }
+        },
+        // Copy method for single-repo
+        commitMultipleAndPush: async (_paths: string[], _message: string) => ({
+            success: true,
+            sha: 'abc123def456',
+            error: undefined,
+        }),
     }
 }
