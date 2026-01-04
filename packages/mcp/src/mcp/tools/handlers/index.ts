@@ -12,6 +12,7 @@ export { listDirectoryTool } from './list-directory.js'
 export { globTool } from './glob.js'
 export { grepTool } from './grep.js'
 export { moveFileTool } from './move-file.js'
+export { copyFileTool } from './copy-file.js'
 export { createDirectoryTool } from './create-directory.js'
 
 import { readFileTool } from './read-file.js'
@@ -22,6 +23,7 @@ import { listDirectoryTool } from './list-directory.js'
 import { globTool } from './glob.js'
 import { grepTool } from './grep.js'
 import { moveFileTool } from './move-file.js'
+import { copyFileTool } from './copy-file.js'
 import { createDirectoryTool } from './create-directory.js'
 import type { ToolDefinition } from './types.js'
 
@@ -35,5 +37,6 @@ export const allTools: ToolDefinition<any>[] = [
     globTool,
     grepTool,
     moveFileTool,
+    copyFileTool,
     createDirectoryTool,
 ]

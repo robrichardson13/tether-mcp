@@ -104,3 +104,29 @@ export interface MoveCapableProvider extends StorageProvider {
      */
     moveDirectoryAcrossRepos?(sourcePath: string, destPath: string): Promise<CommitResult>
 }
+
+/**
+ * Extended storage provider interface for copy operations
+ *
+ * This interface adds copy-specific methods required for file/directory copies.
+ * Both VaultManager and MultiVaultManager implement this interface.
+ */
+export interface CopyCapableProvider extends StorageProvider {
+    /**
+     * Commit and push multiple file changes in a single commit
+     * Used for directory copy operations
+     */
+    commitMultipleAndPush(paths: string[], message: string): Promise<CommitResult>
+
+    /**
+     * Copy a file across repositories (multi-repo mode only)
+     * Reads source and writes to destination without modifying source
+     */
+    copyAcrossRepos?(sourcePath: string, destPath: string): Promise<CommitResult>
+
+    /**
+     * Copy a directory across repositories (multi-repo mode only)
+     * Reads all source files and writes them to destination without modifying source
+     */
+    copyDirectoryAcrossRepos?(sourcePath: string, destPath: string): Promise<CommitResult>
+}

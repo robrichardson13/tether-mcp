@@ -570,6 +570,157 @@ export class MultiVaultManager implements StorageProvider {
             }
         }
     }
+
+    /**
+     * Copy a file across repositories
+     * Reads source and writes to destination without modifying source
+     */
+    async copyAcrossRepos(sourcePath: string, destPath: string): Promise<CommitResult> {
+        const sourceRoute = this.getManagerForPath(sourcePath)
+        const destRoute = this.getManagerForPath(destPath)
+
+        if (sourceRoute.repoName === destRoute.repoName) {
+            throw new Error('Source and destination are in the same repository. Use regular copy.')
+        }
+
+        console.log(
+            `[vault:multi] Cross-repo copy: ${sourceRoute.repoName}/${sourceRoute.relativePath} -> ${destRoute.repoName}/${destRoute.relativePath}`,
+        )
+
+        // Step 1: Read source file content
+        const { readFile } = await import('node:fs/promises')
+        const absoluteSourcePath = join(sourceRoute.manager.path, sourceRoute.relativePath)
+
+        let content: string
+        try {
+            content = await readFile(absoluteSourcePath, 'utf-8')
+        } catch (error) {
+            throw new Error(`Failed to read source file: ${(error as Error).message}`)
+        }
+
+        // Step 2: Write to destination repo
+        const { writeFile, mkdir } = await import('node:fs/promises')
+        const { dirname } = await import('node:path')
+        const absoluteDestPath = join(destRoute.manager.path, destRoute.relativePath)
+
+        try {
+            // Ensure destination directory exists
+            await mkdir(dirname(absoluteDestPath), { recursive: true })
+            await writeFile(absoluteDestPath, content, 'utf-8')
+
+            // Commit and push to destination
+            const destResult = await destRoute.manager.commitAndPush(
+                destRoute.relativePath,
+                `Add ${destRoute.relativePath} (copied from ${sourceRoute.repoName}/) via Tether`,
+            )
+
+            if (!destResult.success) {
+                // Rollback: remove the written file
+                const { unlink } = await import('node:fs/promises')
+                try {
+                    await unlink(absoluteDestPath)
+                } catch {
+                    // Ignore cleanup errors
+                }
+                throw new Error(`Failed to persist file to destination: ${destResult.error}`)
+            }
+
+            return destResult
+        } catch (error) {
+            throw new Error(`Failed to write to destination: ${(error as Error).message}`)
+        }
+    }
+
+    /**
+     * Copy a directory across repositories
+     * Reads all source files and writes them to destination without modifying source
+     */
+    async copyDirectoryAcrossRepos(sourcePath: string, destPath: string): Promise<CommitResult> {
+        const sourceRoute = this.getManagerForPath(sourcePath)
+        const destRoute = this.getManagerForPath(destPath)
+
+        if (sourceRoute.repoName === destRoute.repoName) {
+            throw new Error('Source and destination are in the same repository. Use regular copy.')
+        }
+
+        console.log(
+            `[vault:multi] Cross-repo directory copy: ${sourceRoute.repoName}/${sourceRoute.relativePath} -> ${destRoute.repoName}/${destRoute.relativePath}`,
+        )
+
+        const { readFile, writeFile, mkdir, unlink, readdir } = await import('node:fs/promises')
+        const { dirname } = await import('node:path')
+
+        // Step 1: Recursively collect all files in the source directory
+        const absoluteSourceDir = join(sourceRoute.manager.path, sourceRoute.relativePath)
+        const filesToCopy: Array<{ relativePath: string; content: string }> = []
+
+        async function collectFiles(dirPath: string, baseRelativePath: string): Promise<void> {
+            const entries = await readdir(dirPath, { withFileTypes: true })
+            for (const entry of entries) {
+                const entryPath = join(dirPath, entry.name)
+                const entryRelativePath = baseRelativePath ? `${baseRelativePath}/${entry.name}` : entry.name
+
+                if (entry.isDirectory()) {
+                    await collectFiles(entryPath, entryRelativePath)
+                } else if (entry.isFile()) {
+                    const content = await readFile(entryPath, 'utf-8')
+                    filesToCopy.push({ relativePath: entryRelativePath, content })
+                }
+                // Skip symlinks and other types
+            }
+        }
+
+        try {
+            await collectFiles(absoluteSourceDir, '')
+        } catch (error) {
+            throw new Error(`Failed to read source directory: ${(error as Error).message}`)
+        }
+
+        if (filesToCopy.length === 0) {
+            throw new Error('Source directory is empty or contains no files')
+        }
+
+        console.log(`[vault:multi] Copying ${filesToCopy.length} files across repos`)
+
+        // Step 2: Write all files to destination repo
+        const destFilePaths: string[] = []
+        try {
+            for (const file of filesToCopy) {
+                const destFilePath = destRoute.relativePath
+                    ? `${destRoute.relativePath}/${file.relativePath}`
+                    : file.relativePath
+                const absoluteDestPath = join(destRoute.manager.path, destFilePath)
+
+                // Ensure destination directory exists
+                await mkdir(dirname(absoluteDestPath), { recursive: true })
+                await writeFile(absoluteDestPath, file.content, 'utf-8')
+                destFilePaths.push(destFilePath)
+            }
+
+            // Step 3: Commit and push to destination
+            const destResult = await destRoute.manager.commitMultipleAndPush(
+                destFilePaths,
+                `Add ${destRoute.relativePath}/ (${filesToCopy.length} files copied from ${sourceRoute.repoName}/) via Tether`,
+            )
+
+            if (!destResult.success) {
+                // Rollback: remove all written files
+                for (const destFilePath of destFilePaths) {
+                    const absolutePath = join(destRoute.manager.path, destFilePath)
+                    try {
+                        await unlink(absolutePath)
+                    } catch {
+                        // Ignore cleanup errors
+                    }
+                }
+                throw new Error(`Failed to persist files to destination: ${destResult.error}`)
+            }
+
+            return destResult
+        } catch (error) {
+            throw new Error(`Failed to write to destination: ${(error as Error).message}`)
+        }
+    }
 }
 
 /**
