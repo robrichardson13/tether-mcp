@@ -83,7 +83,11 @@ export const grepTool: ToolDefinition<GrepArgs> = {
         description:
             'Search file contents using regular expressions. Default output shows only file paths (files_with_matches mode). Use output_mode: "content" to show matching lines. Results are limited to prevent context overflow.',
         inputSchema: {
-            pattern: z.string().describe('Regular expression pattern to search for'),
+            pattern: z
+                .string()
+                .describe(
+                    'Regular expression pattern to search for. Supports inline flags like (?i)pattern for case-insensitive matching.',
+                ),
             path: z.string().optional().describe('File or directory to search in (default: vault root)'),
             output_mode: z
                 .enum(['content', 'files_with_matches', 'count'])

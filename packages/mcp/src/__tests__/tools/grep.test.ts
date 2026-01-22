@@ -4,8 +4,71 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
 import { grepInVault } from '../../mcp/tools/grep.js'
+import { parseInlineFlags } from '../../mcp/tools/grep-utils.js'
 import { createTestVault, createTestFile, type TestVault } from '../setup.js'
 import type { GrepContentMatch, GrepFileMatch, GrepCountMatch } from '../../mcp/types.js'
+
+describe('parseInlineFlags', () => {
+    it('should return original pattern when no inline flags', () => {
+        const result = parseInlineFlags('hello')
+        expect(result.pattern).toBe('hello')
+        expect(result.caseInsensitive).toBe(false)
+        expect(result.multiline).toBe(false)
+    })
+
+    it('should parse (?i) case insensitive flag', () => {
+        const result = parseInlineFlags('(?i)anthropic')
+        expect(result.pattern).toBe('anthropic')
+        expect(result.caseInsensitive).toBe(true)
+        expect(result.multiline).toBe(false)
+    })
+
+    it('should parse (?s) dotall flag as multiline', () => {
+        const result = parseInlineFlags('(?s)start.*end')
+        expect(result.pattern).toBe('start.*end')
+        expect(result.caseInsensitive).toBe(false)
+        expect(result.multiline).toBe(true)
+    })
+
+    it('should parse (?m) multiline flag', () => {
+        const result = parseInlineFlags('(?m)^line')
+        expect(result.pattern).toBe('^line')
+        expect(result.caseInsensitive).toBe(false)
+        expect(result.multiline).toBe(true)
+    })
+
+    it('should parse combined flags (?im)', () => {
+        const result = parseInlineFlags('(?im)pattern')
+        expect(result.pattern).toBe('pattern')
+        expect(result.caseInsensitive).toBe(true)
+        expect(result.multiline).toBe(true)
+    })
+
+    it('should parse combined flags in any order (?si)', () => {
+        const result = parseInlineFlags('(?si)pattern')
+        expect(result.pattern).toBe('pattern')
+        expect(result.caseInsensitive).toBe(true)
+        expect(result.multiline).toBe(true)
+    })
+
+    it('should preserve regex with parentheses after flags', () => {
+        const result = parseInlineFlags('(?i)(foo|bar)')
+        expect(result.pattern).toBe('(foo|bar)')
+        expect(result.caseInsensitive).toBe(true)
+    })
+
+    it('should not match inline flags in the middle of pattern', () => {
+        const result = parseInlineFlags('before(?i)after')
+        expect(result.pattern).toBe('before(?i)after')
+        expect(result.caseInsensitive).toBe(false)
+    })
+
+    it('should handle empty pattern after flags', () => {
+        const result = parseInlineFlags('(?i)')
+        expect(result.pattern).toBe('')
+        expect(result.caseInsensitive).toBe(true)
+    })
+})
 
 describe('grepInVault', () => {
     let vault: TestVault
@@ -182,6 +245,31 @@ describe('grepInVault', () => {
             const matches = result.matches as GrepFileMatch[]
             // Should match both "hello" and "HELLO"
             expect(matches.some(m => m.file === 'notes/note1.md')).toBe(true)
+            expect(matches.some(m => m.file === 'notes/note2.md')).toBe(true)
+        })
+
+        it('should support (?i) inline flag for case insensitive search', async () => {
+            const result = await grepInVault(vault.path, {
+                pattern: '(?i)hello',
+                output_mode: 'files_with_matches',
+            })
+
+            const matches = result.matches as GrepFileMatch[]
+            // Should match both "hello" and "HELLO" via inline flag
+            expect(matches.some(m => m.file === 'notes/note1.md')).toBe(true)
+            expect(matches.some(m => m.file === 'notes/note2.md')).toBe(true)
+        })
+
+        it('should combine (?i) inline flag with explicit case_insensitive', async () => {
+            // Even with case_insensitive: false, (?i) should enable it
+            const result = await grepInVault(vault.path, {
+                pattern: '(?i)hello',
+                case_insensitive: false,
+                output_mode: 'files_with_matches',
+            })
+
+            const matches = result.matches as GrepFileMatch[]
+            // Inline flag should still enable case insensitive
             expect(matches.some(m => m.file === 'notes/note2.md')).toBe(true)
         })
     })

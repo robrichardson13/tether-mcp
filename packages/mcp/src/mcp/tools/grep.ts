@@ -16,6 +16,7 @@ import {
     isPathSafe,
     getGlobFromType,
     findMatchesInFile,
+    parseInlineFlags,
 } from './grep-utils.js'
 
 export async function grepInVault(vaultPath: string, input: GrepInput): Promise<GrepOutput> {
@@ -36,13 +37,19 @@ export async function grepInVault(vaultPath: string, input: GrepInput): Promise<
 
     const absoluteBasePath = validatePath(vaultPath, basePath)
 
+    // Parse inline flags from pattern (e.g., (?i)anthropic -> case insensitive search for "anthropic")
+    const parsed = parseInlineFlags(pattern)
+    const effectivePattern = parsed.pattern
+    const effectiveCaseInsensitive = case_insensitive || parsed.caseInsensitive
+    const effectiveMultiline = multiline || parsed.multiline
+
     let regex: RegExp
     try {
-        let flags = case_insensitive ? 'gi' : 'g'
-        if (multiline) {
+        let flags = effectiveCaseInsensitive ? 'gi' : 'g'
+        if (effectiveMultiline) {
             flags += 's'
         }
-        regex = new RegExp(pattern, flags)
+        regex = new RegExp(effectivePattern, flags)
     } catch {
         throw new Error(`Invalid regex pattern: ${pattern}`)
     }
