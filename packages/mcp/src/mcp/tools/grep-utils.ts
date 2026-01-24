@@ -78,6 +78,41 @@ export interface LineMatch {
     isMatch: boolean
 }
 
+export interface ParsedPattern {
+    pattern: string
+    caseInsensitive: boolean
+    multiline: boolean
+}
+
+/**
+ * Parse inline flags from regex patterns (e.g., (?i)pattern, (?im)pattern)
+ * JavaScript's RegExp doesn't support inline flags, so we extract them and apply as flags
+ *
+ * Supported inline flags:
+ * - (?i) - case insensitive
+ * - (?m) - multiline (note: in JS this affects ^ and $, we map to 's' for dotall behavior)
+ * - (?s) - dotall (. matches newlines)
+ * - Can be combined: (?im), (?is), etc.
+ */
+export function parseInlineFlags(pattern: string): ParsedPattern {
+    // Match inline flags at the start of the pattern: (?flags)
+    const inlineFlagMatch = pattern.match(/^\(\?([imsu]+)\)(.*)$/s)
+
+    if (!inlineFlagMatch) {
+        return { pattern, caseInsensitive: false, multiline: false }
+    }
+
+    const flags = inlineFlagMatch[1]
+    const cleanPattern = inlineFlagMatch[2]
+
+    return {
+        pattern: cleanPattern,
+        caseInsensitive: flags.includes('i'),
+        // 's' (dotall) and 'm' (multiline) both benefit from our multiline handling
+        multiline: flags.includes('s') || flags.includes('m'),
+    }
+}
+
 /**
  * Find matches in a file with context lines
  */
