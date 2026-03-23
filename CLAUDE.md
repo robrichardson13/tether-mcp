@@ -6,7 +6,7 @@ This file provides guidance to Claude Code when working on this codebase.
 
 Tether is a cloud-hosted MCP (Model Context Protocol) server that gives Claude Mobile read/write access to Obsidian vaults via GitHub. It solves the problem of accessing your knowledge base from Claude Mobile by syncing an Obsidian vault through Git.
 
-**Current state**: MVP implemented with single-user support. Multi-user auth, database, and billing are planned for future phases.
+**Current state**: MVP implemented with single-user support.
 
 ## Tech Stack
 
@@ -15,7 +15,6 @@ Tether is a cloud-hosted MCP (Model Context Protocol) server that gives Claude M
 | Runtime | Bun (not Node.js) |
 | Package Manager | Bun workspaces (not npm/yarn) |
 | MCP Server | TypeScript + Hono |
-| Database | PostgreSQL + Prisma (future) |
 | Deployment | Railway with Volumes |
 
 ## Project Structure
@@ -39,14 +38,8 @@ tether/
 │   │   │       └── types.ts        # VaultConfig types
 │   │   ├── Dockerfile
 │   │   └── railway.json
-│   ├── api/           # API Server (future - Phase 2)
-│   ├── console/       # Web Console (future - Phase 3)
-│   └── db/            # Prisma schema (future - Phase 2)
 ├── scripts/
 │   └── check.ts       # Local CI runner (parallel checks)
-├── docs/
-│   └── PLAN.md        # Detailed project plan and specifications
-├── docker-compose.yml # Local dev (Postgres only)
 └── bunfig.toml
 ```
 
@@ -219,11 +212,3 @@ Deployed to Railway with:
 - Volume mounted at `/data/vault` for persistent git clone
 - Health check at `/health`
 
-## Development Phases
-
-- **Phase 1 (MVP)**: Single-user MCP server - COMPLETE
-- **Phase 2**: Multi-user with PostgreSQL, OAuth, API server
-- **Phase 3**: Web console (React + Vite)
-- **Phase 4**: Billing with Stripe
-
-See `docs/PLAN.md` for detailed specifications.
